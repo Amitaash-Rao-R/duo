@@ -1,0 +1,2 @@
+# HP Victus fan: let the wheel group switch full speed / automatic (Control center → Fan, "duo fan toggle")
+ACTION=="add", SUBSYSTEM=="hwmon", ATTR{name}=="hp", RUN+="/bin/chgrp wheel /sys%p/pwm1_enable", RUN+="/bin/chmod g+w /sys%p/pwm1_enable"

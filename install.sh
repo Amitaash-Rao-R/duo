@@ -408,6 +408,7 @@ EOF
         run systemctl daemon-reload
         run udevadm control --reload
         run udevadm trigger --subsystem-match=drm --action=add
+        run udevadm trigger --subsystem-match=hwmon --action=add
     fi
     ok "installed (shell in /usr/local/share/duo/shell, commands duo / duo-session / duo-greeter)"
 
