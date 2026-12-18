@@ -3,7 +3,6 @@ title-text: ""
 desktop-image: "background.png"
 desktop-color: "#1c1f22"
 terminal-font: "Duo Regular 20"
-terminal-box: ""
 
 + boot_menu {
     left = 32%
