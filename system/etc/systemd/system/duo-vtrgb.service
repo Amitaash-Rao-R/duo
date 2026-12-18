@@ -1,0 +1,12 @@
+[Unit]
+Description=duo: console colors
+DefaultDependencies=no
+After=systemd-vconsole-setup.service
+Before=sysinit.target getty.target greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/setvtrgb /etc/duo/vtrgb
+
+[Install]
+WantedBy=sysinit.target

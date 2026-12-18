@@ -1,0 +1,629 @@
+#!/bin/bash
+# duo installer — two clean sessions (sway on Wayland, i3 on X11) sharing one Quickshell shell and one theme.
+#
+#   sudo ./install.sh                  install or update (safe to run again: unchanged things are skipped)
+#   sudo ./install.sh --dry-run        print every step, change nothing
+#   sudo ./install.sh --rollback       undo the most recent install, from its backup
+#   sudo ./install.sh --rollback STAMP undo a specific install (see /var/backups/duo/)
+#   options: --user NAME               the account to set up (default: the user who ran sudo)
+#
+# Safety: saves the package list and a timestamped copy of every file it touches first (/var/backups/duo/STAMP),
+# logs everything (/var/log/duo/), stops at the first error with a clear message, never touches the Windows
+# partitions or the UEFI boot entries (only the GRUB menu), keeps text logins on Ctrl+Alt+F2..F6, and removes
+# packages only after showing the list and getting a "yes".
+set -Eeuo pipefail
+shopt -s nullglob dotglob
+
+REPO=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+ROOT=${DUO_TEST_ROOT:-}                       # tests only: run against a fake root
+STAMP=$(date +%Y%m%d-%H%M%S)
+BKROOT="$ROOT/var/backups/duo"
+LOGDIR="$ROOT/var/log/duo"
+DRY=0; MODE=install; TARGET_USER=""; WANT_STAMP=""
+STEP="start"
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --dry-run) DRY=1 ;;
+        --rollback) MODE=rollback; if [ -n "${2:-}" ] && [ "${2#--}" = "$2" ]; then WANT_STAMP=$2; shift; fi ;;
+        --user) TARGET_USER=${2:?--user needs a name}; shift ;;
+        -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+# ------------------------------------------------------------------ output, logging, errors
+c_dim=$'\e[2m'; c_bold=$'\e[1m'; c_red=$'\e[31m'; c_grn=$'\e[32m'; c_yel=$'\e[33m'; c_off=$'\e[0m'
+[ -t 1 ] || { c_dim=; c_bold=; c_red=; c_grn=; c_yel=; c_off=; }
+mkdir -p "$LOGDIR"
+LOG="$LOGDIR/$MODE-$STAMP.log"
+: > "$LOG"
+log()  { printf '%s\n' "$*" >> "$LOG"; }
+say()  { printf '%s\n' "$*"; log "$*"; }
+step() { STEP=$*; printf '\n%s==> %s%s\n' "$c_bold" "$*" "$c_off"; log "==> $*"; }
+ok()   { printf '  %s✓%s %s\n' "$c_grn" "$c_off" "$*"; log "  ok: $*"; }
+note() { printf '  %s·%s %s\n' "$c_dim" "$c_off" "$*"; log "  note: $*"; }
+warn() { printf '  %s!%s %s\n' "$c_yel" "$c_off" "$*"; log "  warn: $*"; }
+die()  { printf '\n%sStopped:%s %s\n' "$c_red" "$c_off" "$*" >&2; log "STOPPED: $*"; exit 1; }
+
+on_error() {
+    local rc=$? line=$1 cmd=$2
+    printf '\n%sStopped during "%s"%s (line %s, exit %s)\n  command: %s\n' "$c_red" "$STEP" "$c_off" "$line" "$rc" "$cmd" >&2
+    printf '  log: %s\n' "$LOG" >&2
+    if [ "$MODE" = install ] && [ -s "${BK:-/nonexistent}/manifest" ]; then
+        printf '  Nothing after this step ran. Your system still boots as before up to this point.\n' >&2
+        printf '  Undo everything this run changed:  sudo %s --rollback %s\n' "$0" "$STAMP" >&2
+    fi
+    log "ERROR line $line exit $rc: $cmd"
+    exit "$rc"
+}
+trap 'on_error $LINENO "$BASH_COMMAND"' ERR
+
+# run CMD...: log it, and run it unless this is a dry run
+run() {
+    if [ "$DRY" = 1 ]; then printf '  %s[dry-run]%s %s\n' "$c_dim" "$c_off" "$*"; log "[dry-run] $*"; return 0; fi
+    log "+ $*"
+    "$@" >> "$LOG" 2>&1
+}
+# like run, but the output also shows on screen (long steps: downloads, initramfs, GRUB)
+run_shown() {
+    if [ "$DRY" = 1 ]; then printf '  %s[dry-run]%s %s\n' "$c_dim" "$c_off" "$*"; log "[dry-run] $*"; return 0; fi
+    log "+ $*"
+    "$@" 2>&1 | tee -a "$LOG" | sed -u 's/^/      /'
+}
+ask() { # ask "question" → 0 for yes
+    local a
+    if [ "$DRY" = 1 ]; then note "[dry-run] would ask: $1"; return 1; fi
+    [ -n "${DUO_TEST_YES:-}" ] && [ -n "$ROOT" ] && return 0           # tests only
+    printf '  %s?%s %s [y/N] ' "$c_yel" "$c_off" "$1"
+    read -r a < /dev/tty || a=n
+    log "  asked: $1 -> $a"
+    [[ "$a" =~ ^[Yy]([Ee][Ss])?$ ]]
+}
+
+# ------------------------------------------------------------------ backup manifest (read back by --rollback)
+BK="$BKROOT/$STAMP"
+declare -A SAVED=()
+manifest() { [ "$DRY" = 1 ] && return 0; mkdir -p "$BK"; printf '%s\n' "$*" >> "$BK/manifest"; }
+
+# save PATH: keep a copy before the first change in this run; remember if it did not exist (rollback deletes it)
+save() {
+    local p=$1
+    [ -n "${SAVED[$p]:-}" ] && return 0
+    SAVED[$p]=1
+    if [ -e "$p" ] || [ -L "$p" ]; then
+        [ "$DRY" = 1 ] && return 0
+        mkdir -p "$BK/files$(dirname "${p#"$ROOT"}")"
+        cp -a "$p" "$BK/files${p#"$ROOT"}"
+        manifest "file ${p#"$ROOT"}"
+    else
+        manifest "new ${p#"$ROOT"}"
+    fi
+}
+# create DIR and any missing parents, owned by OWNER (so folders made in your home are yours, not root's)
+mkdir_owned() {
+    local dir=$1 owner=$2 todo=()
+    while [ ! -d "$dir" ]; do todo=("$dir" "${todo[@]}"); dir=$(dirname "$dir"); done
+    for dir in "${todo[@]}"; do run install -d -o "${owner%%:*}" -g "${owner##*:}" "$dir"; manifest "newdir ${dir#"$ROOT"}"; done
+}
+# put SRC at DST (mode, owner). Skips identical files.
+put() {
+    local src=$1 dst=$2 mode=${3:-644} owner=${4:-root:root}
+    if [ -f "$dst" ] && cmp -s "$src" "$dst"; then return 0; fi
+    mkdir_owned "$(dirname "$dst")" "$owner"
+    save "$dst"
+    run install -m "$mode" -o "${owner%%:*}" -g "${owner##*:}" "$src" "$dst"
+    log "  put $dst"
+    CHANGED=$((CHANGED + 1))
+}
+# copy a whole folder (files only), with put()
+put_tree() {
+    local src=$1 dst=$2 owner=${3:-root:root} f rel mode
+    while IFS= read -r -d '' f; do
+        rel=${f#"$src"/}
+        mode=644; [ -x "$f" ] && mode=755
+        put "$f" "$dst/$rel" "$mode" "$owner"
+    done < <(find "$src" -type f -print0 | sort -z)
+}
+# remove files in DST that are not in SRC (after backing them up), so an updated shell has no stale QML files
+prune_tree() {
+    local src=$1 dst=$2 f
+    [ -d "$dst" ] || return 0
+    while IFS= read -r -d '' f; do
+        [ -e "$src/${f#"$dst"/}" ] && continue
+        save "$f"
+        run rm -f "$f"
+        log "  pruned $f"
+    done < <(find "$dst" -type f -print0)
+}
+# set KEY=VALUE in a shell-style config file (adds the line if missing). Value is written as given.
+set_kv() {
+    local file=$1 key=$2 val=$3 tmp
+    tmp=$(mktemp)
+    if grep -qE "^[#[:space:]]*${key}=" "$file" 2>/dev/null; then
+        awk -v k="$key" -v v="$val" 'BEGIN{done=0} { if (!done && $0 ~ "^[#[:space:]]*" k "=") { print k "=" v; done=1 } else if ($0 ~ "^[#[:space:]]*" k "=" && done) { next } else print }' "$file" > "$tmp"
+    else
+        { [ -f "$file" ] && cat "$file"; printf '%s=%s\n' "$key" "$val"; } > "$tmp"
+    fi
+    if [ -f "$file" ] && cmp -s "$tmp" "$file"; then rm -f "$tmp"; return 0; fi
+    save "$file"
+    if [ "$DRY" = 1 ]; then note "[dry-run] $file: $key=$val"; rm -f "$tmp"; return 0; fi
+    cat "$tmp" > "$file"; rm -f "$tmp"
+    log "  set $file: $key=$val"
+    CHANGED=$((CHANGED + 1))
+}
+# move PATH out of the way into the backup (never deletes user data)
+move_aside() {
+    local p=$1
+    [ -e "$p" ] || [ -L "$p" ] || return 0
+    if [ "$DRY" = 1 ]; then note "[dry-run] move aside: ${p#"$ROOT"}"; return 0; fi
+    mkdir -p "$BK/moved$(dirname "${p#"$ROOT"}")"
+    mv "$p" "$BK/moved${p#"$ROOT"}"
+    manifest "moved ${p#"$ROOT"}"
+    log "  moved aside ${p#"$ROOT"}"
+}
+svc_state() { systemctl is-enabled "$1" 2>/dev/null || true; }
+svc() { # svc enable|disable UNIT
+    local want=$1 unit=$2 now
+    systemctl cat "$unit" >/dev/null 2>&1 || { note "$unit: not installed, skipped"; return 0; }
+    now=$(svc_state "$unit")
+    case "$want:$now" in
+        enable:enabled|enable:static|enable:alias|disable:disabled|disable:static|disable:masked) return 0 ;;
+    esac
+    manifest "svc $unit ${now:-disabled}"
+    run systemctl "$want" "$unit"
+    ok "$want $unit"
+}
+
+# ------------------------------------------------------------------ who and where
+need_root() { [ "$(id -u)" = 0 ] || [ -n "$ROOT" ] || die "Run with sudo: sudo $0"; }
+pick_user() {
+    [ -n "$TARGET_USER" ] || TARGET_USER=${SUDO_USER:-}
+    if [ -z "$TARGET_USER" ] || [ "$TARGET_USER" = root ]; then
+        TARGET_USER=$(awk -F: '$3 >= 1000 && $3 < 60000 { print $1; exit }' "$ROOT/etc/passwd")
+    fi
+    id "$TARGET_USER" >/dev/null 2>&1 || [ -n "$ROOT" ] || die "No such user: $TARGET_USER (use --user NAME)"
+    UHOME=$(getent passwd "$TARGET_USER" | cut -d: -f6 || true)
+    [ -n "$ROOT" ] && UHOME="$ROOT/home/$TARGET_USER"
+    [ -d "$UHOME" ] || die "Home folder of $TARGET_USER not found"
+    UGRP=$(id -gn "$TARGET_USER" 2>/dev/null || echo "$TARGET_USER")
+    OWN="$TARGET_USER:$UGRP"
+}
+as_user() { run runuser -u "$TARGET_USER" -- "$@"; }
+
+pkgs() { grep -vE '^\s*(#|$)' "$REPO/packages/$1" | awk '{print $1}'; }
+installed() { pacman -Qq "$1" >/dev/null 2>&1; }
+
+# =================================================================== INSTALL
+install_all() {
+    CHANGED=0
+    need_root
+    pick_user
+    say "${c_bold}duo${c_off}  user: $TARGET_USER   backup: /var/backups/duo/$STAMP   log: $LOG$([ "$DRY" = 1 ] && echo '   (dry run: nothing changes)')"
+
+    # ---------------------------------------------------------- 1. checks (no changes)
+    step "1/9  Checks"
+    [ -f "$ROOT/etc/arch-release" ] || die "This is not Arch Linux (no /etc/arch-release)."
+    [ -d "$REPO/shell" ] && [ -f "$REPO/packages/repo.txt" ] || die "Run this from the duo repo folder (shell/ or packages/ missing)."
+    command -v pacman >/dev/null || die "pacman not found."
+    local missing=() p
+    while read -r p; do pacman -Si "$p" >/dev/null 2>&1 || installed "$p" || missing+=("$p"); done < <(pkgs repo.txt)
+    [ ${#missing[@]} -eq 0 ] || die "Not in your repositories: ${missing[*]}. Is [multilib] enabled? Then run: sudo pacman -Sy  and try again."
+    ok "all packages exist in your repositories"
+    if [ -z "$ROOT" ] && [ "$DRY" = 0 ]; then
+        if systemctl is-active -q display-manager.service; then
+            warn "A display manager is still running. Best: switch to a text console (Ctrl+Alt+F3), run: sudo systemctl stop display-manager, then run this again."
+            ask "Continue anyway?" || die "Stopped as asked. Nothing was changed."
+        fi
+        ping -c1 -W3 archlinux.org >/dev/null 2>&1 || warn "No network? Packages may fail to download. Connect with: nmtui"
+    fi
+    ok "user $TARGET_USER, home $UHOME"
+
+    # ---------------------------------------------------------- 2. save state
+    step "2/9  Saving the package list and current settings"
+    if [ "$DRY" = 0 ]; then
+        mkdir -p "$BK/state"
+        pacman -Qqe > "$BK/state/packages-explicit.txt"
+        pacman -Qq > "$BK/state/packages-all.txt"
+        pacman -Qqm > "$BK/state/packages-foreign.txt" || true
+        systemctl list-unit-files --state=enabled --no-legend > "$BK/state/services-enabled.txt" 2>/dev/null || true
+        { systemd-analyze 2>/dev/null; systemd-analyze critical-chain 2>/dev/null; } > "$BK/state/boot-before.txt" || true
+        free -m > "$BK/state/memory-before.txt" || true
+        cp "$LOG" "$BK/state/" 2>/dev/null || true
+        manifest "stamp $STAMP"
+        manifest "user $TARGET_USER"
+    fi
+    ok "saved to /var/backups/duo/$STAMP/state"
+    if [ -z "$ROOT" ] && command -v timeshift >/dev/null && timeshift --list >/dev/null 2>&1; then
+        run timeshift --create --comments "before duo $STAMP" --tags O && ok "Timeshift snapshot made (full system restore point)" || warn "Timeshift snapshot failed; continuing with file backups only"
+    else
+        note "Timeshift is not set up: relying on the file backups (rollback restores them)"
+    fi
+
+    # ---------------------------------------------------------- 3. packages
+    step "3/9  Packages (system update + what both sessions need)"
+    # keep the next initramfs build lean before pacman may rebuild it
+    set_kv "$ROOT/etc/eos-dracut.conf" NO_DRACUT_FALLBACK '"true"'
+    local want=() new=()
+    mapfile -t want < <(pkgs repo.txt)
+    for p in "${want[@]}"; do installed "$p" || new+=("$p"); done
+    [ ${#new[@]} -gt 0 ] && note "new: ${new[*]}"
+    [ ${#new[@]} -gt 0 ] && manifest "pkg-installed ${new[*]}"
+    # a full -Syu: installing after only -Sy would be a partial upgrade, which Arch does not support
+    run_shown pacman -Syu --needed --noconfirm "${want[@]}"
+    ok "repository packages ready"
+    for p in $(pkgs aur.txt); do
+        installed "$p" && continue
+        command -v yay >/dev/null || die "$p is needed from the AUR, but yay is not installed."
+        manifest "pkg-installed $p"
+        as_user yay -S --needed --noconfirm "$p"
+    done
+    ok "AUR packages ready"
+
+    # ---------------------------------------------------------- 4. system files
+    step "4/9  System files (login screen, shell, power, GPU, firewall, console)"
+    put_tree "$REPO/system/etc" "$ROOT/etc"
+    put_tree "$REPO/system/usr" "$ROOT/usr"
+    put_tree "$REPO/shell" "$ROOT/usr/local/share/duo/shell"
+    prune_tree "$REPO/shell" "$ROOT/usr/local/share/duo/shell"
+    put "$REPO/bin/duo" "$ROOT/usr/local/bin/duo" 755
+    put "$REPO/bin/duo-session" "$ROOT/usr/local/bin/duo-session" 755
+    put "$REPO/bin/duo-greeter" "$ROOT/usr/local/bin/duo-greeter" 755
+    put_tree "$REPO/theme/wallpapers" "$ROOT/usr/local/share/duo/wallpapers"
+    put "$REPO/theme/wallpapers/01-mist.png" "$ROOT/usr/local/share/duo/wallpapers/greeter.png"
+    # login screen: your account, both sessions (the greeter user cannot read your home folder)
+    local gj; gj=$(mktemp)
+    cat > "$gj" <<EOF
+{
+    "user": "$TARGET_USER",
+    "sessions": [
+        { "id": "sway", "name": "Sway", "command": ["/usr/local/bin/duo-session", "sway"],
+          "env": ["XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=sway", "XDG_CURRENT_DESKTOP=sway"] },
+        { "id": "i3", "name": "i3 (X11, games)", "command": ["/usr/local/bin/duo-session", "i3"],
+          "env": ["XDG_SESSION_TYPE=x11", "XDG_SESSION_DESKTOP=i3", "XDG_CURRENT_DESKTOP=i3"] }
+    ]
+}
+EOF
+    put "$gj" "$ROOT/etc/duo/greeter.json"; rm -f "$gj"
+    if [ -z "$ROOT" ]; then
+        run systemd-tmpfiles --create /etc/tmpfiles.d/duo.conf
+        run systemctl daemon-reload
+        run udevadm control --reload
+        run udevadm trigger --subsystem-match=drm --action=add
+    fi
+    ok "installed (shell in /usr/local/share/duo/shell, commands duo / duo-session / duo-greeter)"
+
+    # ---------------------------------------------------------- 5. boot
+    step "5/9  Boot: GRUB menu, kernel options, initramfs, mounts, journal"
+    local g="$ROOT/etc/default/grub" cmd
+    set_kv "$g" GRUB_TIMEOUT "'2'"
+    set_kv "$g" GRUB_TIMEOUT_STYLE menu
+    # one Linux entry instead of "Advanced options" (no submenu, no recovery, no fallback initramfs), plus Windows
+    set_kv "$g" GRUB_DISABLE_SUBMENU "'y'"
+    set_kv "$g" GRUB_DISABLE_RECOVERY "'true'"
+    set_kv "$g" GRUB_GFXMODE "1920x1080x32,auto"
+    set_kv "$g" GRUB_THEME '"/boot/grub/themes/duo/theme.txt"'
+    cmd=$(sed -n "s/^GRUB_CMDLINE_LINUX_DEFAULT=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "$g" | tail -1)
+    for p in quiet zswap.enabled=0 nvidia_drm.fbdev=0; do
+        case " $cmd " in *" ${p%%=*}="*|*" $p "*) ;; *) cmd="$cmd $p" ;; esac
+    done
+    set_kv "$g" GRUB_CMDLINE_LINUX_DEFAULT "'$(echo "$cmd" | xargs)'"
+    # GRUB theme: palette images + the UI font rendered for GRUB
+    put_tree "$REPO/theme/grub" "$ROOT/boot/grub/themes/duo"
+    if [ -z "$ROOT" ]; then
+        local fr fb t
+        fr=$(fc-match -f '%{file}' 'Atkinson Hyperlegible:style=Regular'); fb=$(fc-match -f '%{file}' 'Atkinson Hyperlegible:style=Bold')
+        case "$fr" in *tkinson*) ;; *) die "Atkinson Hyperlegible font file not found (fc-match gave $fr)";; esac
+        for t in "$fr:20:Regular" "$fr:24:Regular" "$fb:24:Bold"; do
+            IFS=: read -r f s w <<< "$t"
+            save "/boot/grub/themes/duo/duo-$w-$s.pf2"
+            run grub-mkfont -n Duo -s "$s" -o "/boot/grub/themes/duo/duo-$w-$s.pf2" "$f"
+        done
+    fi
+    # console: Terminus 22 px bold (readable at 141 PPI), palette colors
+    set_kv "$ROOT/etc/vconsole.conf" FONT ter-v22b
+    # ESP: mount on first use instead of at boot (was 1.1 s on the boot path). Mount options only; the ESP itself is untouched.
+    local fs="$ROOT/etc/fstab" tmp
+    if awk '$2 == "/boot/efi" && $4 !~ /x-systemd.automount/ { found=1 } END { exit !found }' "$fs"; then
+        tmp=$(mktemp)
+        awk '$2 == "/boot/efi" && $4 !~ /x-systemd.automount/ { $4 = $4 ",noauto,x-systemd.automount,x-systemd.idle-timeout=60" } { print }' OFS='\t' "$fs" > "$tmp"
+        if [ -z "$ROOT" ] && ! findmnt --verify --tab-file "$tmp" >> "$LOG" 2>&1; then
+            rm -f "$tmp"; warn "fstab check failed; /boot/efi mount left as it was"
+        else
+            save "$fs"
+            if [ "$DRY" = 1 ]; then note "[dry-run] fstab: /boot/efi gets noauto,x-systemd.automount"; else cat "$tmp" > "$fs"; fi
+            rm -f "$tmp"; ok "/boot/efi now mounts on demand"
+        fi
+    fi
+    if [ -z "$ROOT" ]; then
+        if [ -f /boot/initramfs-linux-fallback.img ]; then
+            manifest "fallback-removed"
+            run rm -f /boot/initramfs-linux-fallback.img
+        fi
+        run journalctl --vacuum-size=100M
+        run_shown dracut-rebuild
+        ok "initramfs rebuilt (host-only, no fallback image, console font included)"
+        save /boot/grub/grub.cfg
+        run_shown grub-mkconfig -o /boot/grub/grub.cfg
+        if [ "$DRY" = 0 ]; then
+            grub-script-check /boot/grub/grub.cfg || die "The new GRUB menu failed its syntax check. Restore with --rollback."
+            grep -q "^menuentry 'EndeavourOS" /boot/grub/grub.cfg || die "The new GRUB menu has no EndeavourOS entry. Restore with --rollback."
+            if grep -qi windows "$BK/files/boot/grub/grub.cfg" 2>/dev/null && ! grep -qi windows /boot/grub/grub.cfg; then
+                die "Windows was in the old GRUB menu but is missing from the new one. Restore with --rollback."
+            fi
+            grep -E "^(menuentry|submenu) " /boot/grub/grub.cfg | sed "s/^/      /; s/ --class.*//; s/ {\$//" | tee -a "$LOG"
+        fi
+        manifest "boot-rebuilt"
+        ok "GRUB menu: 2 s, one entry per system, themed"
+    fi
+
+    # ---------------------------------------------------------- 6. services
+    step "6/9  Services (login manager, firewall, power, on-demand docker/libvirt/WARP)"
+    if [ -z "$ROOT" ]; then
+        svc disable sddm.service
+        svc enable greetd.service
+        svc disable firewalld.service
+        if [ "$DRY" = 0 ] && systemctl is-active -q firewalld.service; then run systemctl stop firewalld.service; fi
+        svc enable nftables.service
+        [ "$DRY" = 0 ] && { run systemctl restart nftables.service || die "nftables rules failed to load (see log)"; }
+        # start only when used: docker on its socket, libvirt on its sockets, WARP from the control center
+        svc disable docker.service
+        svc enable docker.socket
+        svc disable containerd.service
+        svc disable libvirtd.service
+        svc enable libvirtd.socket
+        svc disable warp-svc.service
+        svc enable duo-power.service
+        svc enable duo-vtrgb.service
+        svc enable power-profiles-daemon.service
+        svc enable upower.service
+        # text logins stay available on tty2-6
+        systemctl is-enabled -q getty@.service 2>/dev/null || svc enable getty@.service
+        ok "services set"
+    fi
+
+    # ---------------------------------------------------------- 7. your settings
+    step "7/9  Your settings (both sessions, theme, apps)"
+    local C="$UHOME/.config" stage
+    # fill in the per-user values first, so a second run finds identical files and changes nothing
+    stage=$(mktemp -d)
+    cp -a "$REPO/config/." "$stage/"
+    sed -i "s|@HOME@|${UHOME#"$ROOT"}|g" "$stage/qt6ct/qt6ct.conf"
+    sed -i 's|"wallpaperDir": "~/Pictures/Wallpapers"|"wallpaperDir": "~/Pictures/Wallpapers/duo"|' "$stage/duo/shell.json"
+    put_tree "$stage" "$C" "$OWN"
+    rm -rf "$stage"
+    # fresh wallpapers in their own folder; your other pictures stay where they are
+    put_tree "$REPO/theme/wallpapers" "$UHOME/Pictures/Wallpapers/duo" "$OWN"
+    if [ "$DRY" = 0 ]; then
+        if [ ! -e "$C/duo/wallpaper" ] && [ ! -L "$C/duo/wallpaper" ]; then
+            manifest "new /${C#"$ROOT"/}/duo/wallpaper"
+            ln -s "${UHOME#"$ROOT"}/Pictures/Wallpapers/duo/01-mist.png" "$C/duo/wallpaper"
+            chown -h "$OWN" "$C/duo/wallpaper"
+        fi
+    fi
+    # app settings that lived in the old per-session config folders move to the shared one
+    local old d name
+    for old in "$UHOME/.config-awesome" "$UHOME/.config-xfce"; do
+        [ -d "$old" ] || continue
+        for d in "$old"/*; do
+            name=${d##*/}
+            [ -L "$d" ] && continue
+            case "$name" in awesome|mango-x|picom|alacritty|rofi|xfce4|autostart|scripts|dconf|gtk-3.0|gtk-4.0|qt6ct|fontconfig|user-dirs.*|mimeapps.list|QtProject.conf|pulse|yay|pavucontrol.ini|Thunar|btop|micro|libreoffice) continue ;; esac
+            [ -e "$C/$name" ] && continue
+            if [ "$DRY" = 1 ]; then note "[dry-run] keep app settings: ${d#"$UHOME"/} -> .config/$name"; continue; fi
+            cp -a "$d" "$C/$name"; manifest "new /${C#"$ROOT"/}/$name"; ok "kept app settings: $name (from ${old##*/})"
+        done
+        move_aside "$old"
+    done
+    # the old sessions' own configs (kept in the backup, not deleted)
+    for d in mango waybar rofi mako foot swaylock xfce4 awesome quickshell; do move_aside "$C/$d"; done
+    move_aside "$UHOME/.local/share/dbus-1/services/org.freedesktop.Notifications.service"
+    move_aside "$UHOME/.local/bin/notify-daemon"
+    move_aside "$UHOME/.local/share/notch-backup"
+    if [ -f "$UHOME/.bash_profile" ] && grep -qE '^[^#]*\b(exec +)?(mango|startx|awesome|startxfce4|sway)\b' "$UHOME/.bash_profile"; then
+        save "$UHOME/.bash_profile"
+        [ "$DRY" = 0 ] && sed -i -E 's/^([^#]*\b(mango|startx|awesome|startxfce4|sway)\b.*)$/# duo: sessions start from the login screen now\n# \1/' "$UHOME/.bash_profile"
+        ok ".bash_profile: an old session autostart was commented out (text consoles stay plain shells)"
+    fi
+    # audio: forget the HDMI output that was remembered as default (the speakers or headphones take over)
+    local wpd="$UHOME/.local/state/wireplumber/default-nodes"
+    if [ -f "$wpd" ] && grep -q 'default.configured.audio.sink=.*HDMI' "$wpd"; then
+        save "$wpd"; [ "$DRY" = 0 ] && sed -i '/default.configured.audio.sink=.*HDMI/d' "$wpd"; ok "default audio output: no longer HDMI"
+    fi
+    # Minecraft (Prism): NVIDIA GPU and GameMode for every instance that does not override them
+    local prism="$UHOME/.local/share/PrismLauncher/prismlauncher.cfg"
+    if [ -f "$prism" ]; then
+        set_kv "$prism" UseDiscreteGpu true
+        set_kv "$prism" EnableFeralGamemode true
+        ok "Prism Launcher: discrete GPU + GameMode on"
+    fi
+    getent group gamemode >/dev/null 2>&1 && ! id -nG "$TARGET_USER" | grep -qw gamemode && { manifest "group-added gamemode"; run gpasswd -a "$TARGET_USER" gamemode; }
+    # Bitwarden (Flatpak, Electron) runs natively on Wayland
+    if [ -z "$ROOT" ] && flatpak info com.bitwarden.desktop >/dev/null 2>&1; then
+        manifest "flatpak-override com.bitwarden.desktop"
+        run flatpak override --socket=wayland --env=ELECTRON_OZONE_PLATFORM_HINT=auto com.bitwarden.desktop
+    fi
+    # GTK 4 / portals read the dark preference and fonts from dconf
+    if [ -z "$ROOT" ]; then
+        as_user dbus-run-session sh -c 'gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+            gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark
+            gsettings set org.gnome.desktop.interface icon-theme Papirus-Dark
+            gsettings set org.gnome.desktop.interface cursor-theme Adwaita
+            gsettings set org.gnome.desktop.interface cursor-size 24
+            gsettings set org.gnome.desktop.interface font-name "Atkinson Hyperlegible 11"
+            gsettings set org.gnome.desktop.interface monospace-font-name "JetBrainsMono Nerd Font 11"' || warn "gsettings failed (GTK 4 apps may start light until next login)"
+        as_user fc-cache -f
+    fi
+    ok "settings in place for $TARGET_USER"
+
+    # ---------------------------------------------------------- 8. remove the old sessions
+    step "8/9  Removing the other sessions"
+    local f
+    for f in /usr/share/wayland-sessions/mango-custom.desktop /usr/share/xsessions/awesome-mango.desktop /usr/share/xsessions/xfce-isolated.desktop \
+             /usr/local/bin/startawesome-isolated /usr/local/bin/startxfce4-isolated /etc/sddm.conf.d/10-mango.conf /etc/sddm-weston.ini; do
+        [ -e "$ROOT$f" ] || continue
+        if [ -z "$ROOT" ] && pacman -Qo "$f" >/dev/null 2>&1; then continue; fi
+        move_aside "$ROOT$f"
+    done
+    remove_packages
+    ok "only sway and i3 are left"
+
+    # ---------------------------------------------------------- 9. check
+    step "9/9  Checks"
+    verify_install
+    finish_install
+}
+
+# remove packages from packages/remove.txt that are installed, and that nothing we keep still needs
+remove_packages() {
+    [ -n "$ROOT" ] && { note "test root: package removal skipped"; return 0; }
+    local cand=() keep=() rm=() p r changed=1
+    while read -r p; do installed "$p" && cand+=("$p"); done < <(pkgs remove.txt)
+    [ ${#cand[@]} -gt 0 ] || { ok "nothing left to remove"; return 0; }
+    rm=("${cand[@]}")
+    while [ $changed = 1 ]; do                # drop any package still required by something that stays
+        changed=0; keep=()
+        for p in "${rm[@]}"; do
+            for r in $(pactree -ru -d1 "$p" 2>/dev/null | tail -n +2); do
+                if ! printf '%s\n' "${rm[@]}" | grep -qx "$r"; then note "keeping $p (needed by $r)"; changed=1; continue 2; fi
+            done
+            keep+=("$p")
+        done
+        rm=("${keep[@]}")
+    done
+    [ ${#rm[@]} -gt 0 ] || { ok "nothing removable"; return 0; }
+    printf '\n  These packages belong to the old sessions and tools the new shell replaces:\n'
+    printf '    %s\n' "${rm[@]}" | column -c 100 2>/dev/null || printf '    %s\n' "${rm[@]}"
+    printf '  Their dependencies that nothing else uses are listed next.\n'
+    if ask "Remove these ${#rm[@]} packages?"; then
+        manifest "pkg-removed ${rm[*]}"
+        run_shown pacman -Rns --noconfirm "${rm[@]}"
+        ok "removed ${#rm[@]} packages"
+    else
+        note "kept them (the login screen only offers sway and i3 anyway)"
+        return 0
+    fi
+    local orph
+    for _ in 1 2 3; do
+        mapfile -t orph < <(pacman -Qdtq 2>/dev/null || true)
+        [ ${#orph[@]} -gt 0 ] || break
+        printf '\n  Left-over dependencies nothing needs any more:\n'
+        printf '    %s\n' "${orph[@]}" | column -c 100 2>/dev/null || printf '    %s\n' "${orph[@]}"
+        ask "Remove these ${#orph[@]} orphaned packages?" || break
+        manifest "pkg-removed ${orph[*]}"
+        run_shown pacman -Rns --noconfirm "${orph[@]}"
+    done
+}
+
+verify_install() {
+    [ -n "$ROOT" ] && { ok "test root: checks skipped"; return 0; }
+    [ "$DRY" = 1 ] && { note "dry run: checks skipped"; return 0; }
+    local bad=0
+    local xr out; xr=$(mktemp -d); chown "$OWN" "$xr"; chmod 700 "$xr"
+    out=$(runuser -u "$TARGET_USER" -- env XDG_RUNTIME_DIR="$xr" WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
+          sway -C -c "$UHOME/.config/sway/config" 2>&1 || true); rm -rf "$xr"; log "$out"
+    if grep -qiE 'error on line|unknown command|invalid' <<< "$out"; then warn "sway config has errors (see log)"; bad=1; else ok "sway config valid"; fi
+    runuser -u "$TARGET_USER" -- i3 -C -c "$UHOME/.config/i3/config" >> "$LOG" 2>&1 && ok "i3 config valid" || { warn "i3 config has errors (see log)"; bad=1; }
+    nft -c -f /etc/nftables.conf >> "$LOG" 2>&1 && ok "firewall rules valid" || { warn "firewall rules invalid"; bad=1; }
+    findmnt --verify >> "$LOG" 2>&1 && ok "fstab valid" || { warn "fstab check reported problems (see log)"; bad=1; }
+    [ -e /dev/dri/igpu ] && ok "Intel GPU found (/dev/dri/igpu)" || { warn "/dev/dri/igpu missing: sway will also open the NVIDIA GPU"; }
+    systemctl is-enabled -q greetd.service && ok "login screen enabled (greetd)" || { warn "greetd not enabled"; bad=1; }
+    pacman -Qq xorg-xwayland >/dev/null 2>&1 && warn "xorg-xwayland is still installed (kept because something needs it)" || ok "XWayland not installed"
+    grep -qE '^\s*NAutoVTs\s*=\s*0' /etc/systemd/logind.conf 2>/dev/null && warn "logind NAutoVTs=0: text consoles are off" || ok "text logins on Ctrl+Alt+F2..F6"
+    [ $bad = 0 ] || warn "Some checks failed. You can still reboot (text login works), or undo: sudo $0 --rollback $STAMP"
+}
+
+finish_install() {
+    [ "$DRY" = 0 ] && cp "$LOG" "$BK/" 2>/dev/null
+    printf '\n%sDone.%s %s\n' "$c_grn" "$c_off" "$([ "$DRY" = 1 ] && echo '(dry run: nothing was changed)')"
+    [ "$DRY" = 1 ] && { printf '  Run without --dry-run to apply.\n'; return 0; }
+    cat <<EOF
+
+  Next:   sudo reboot
+  Login:  pick Sway or i3 at the login screen (Tab switches).
+  Check:  ~/duo/tools/verify.sh   (boot time, idle RAM per session, XWayland, NVIDIA asleep, contrast)
+  Undo:   sudo $0 --rollback $STAMP
+  Backup: /var/backups/duo/$STAMP     Log: $LOG
+EOF
+}
+
+# =================================================================== ROLLBACK
+rollback() {
+    need_root
+    [ -d "$BKROOT" ] || die "No backups found in /var/backups/duo"
+    local dir
+    if [ -n "$WANT_STAMP" ]; then dir="$BKROOT/$WANT_STAMP"; else dir=$(find "$BKROOT" -mindepth 1 -maxdepth 1 -type d -name '20*' | sort | tail -1); fi
+    [ -f "$dir/manifest" ] || die "No manifest in ${dir:-/var/backups/duo} (nothing to undo)."
+    local stamp=${dir##*/}
+    BK="$dir"
+    say "${c_bold}duo rollback${c_off} of $stamp   log: $LOG$([ "$DRY" = 1 ] && echo '   (dry run)')"
+    ask "Undo everything that install $stamp changed?" || { [ "$DRY" = 1 ] || die "Stopped as asked."; }
+
+    local lines=() i kind rest boot=0 fallback=0 removed=() added=()
+    mapfile -t lines < "$dir/manifest"
+    step "Restoring files and settings"
+    for (( i=${#lines[@]}-1; i>=0; i-- )); do
+        kind=${lines[$i]%% *}; rest=${lines[$i]#* }
+        case "$kind" in
+            file)
+                if [ "$DRY" = 1 ]; then note "[dry-run] restore $rest"; continue; fi
+                rm -rf "$ROOT$rest.duo-rollback-tmp"; cp -a "$dir/files$rest" "$ROOT$rest.duo-rollback-tmp" && rm -rf "$ROOT$rest" && mv "$ROOT$rest.duo-rollback-tmp" "$ROOT$rest"
+                log "restored $rest" ;;
+            new)
+                if [ "$DRY" = 1 ]; then note "[dry-run] remove $rest"; continue; fi
+                rm -rf "$ROOT$rest"; log "removed $rest" ;;
+            newdir)
+                [ "$DRY" = 1 ] && continue
+                rmdir "$ROOT$rest" 2>/dev/null && log "removed empty folder $rest" || true ;;
+            moved)
+                if [ "$DRY" = 1 ]; then note "[dry-run] put back $rest"; continue; fi
+                if [ -e "$ROOT$rest" ] || [ -L "$ROOT$rest" ]; then rm -rf "$ROOT$rest"; fi
+                mkdir -p "$(dirname "$ROOT$rest")"; mv "$dir/moved$rest" "$ROOT$rest"; log "put back $rest" ;;
+            svc)
+                set -- $rest
+                case "$2" in
+                    enabled) run systemctl enable "$1" ;;
+                    masked) run systemctl mask "$1" ;;
+                    *) run systemctl disable "$1" ;;
+                esac
+                ok "$1 -> $2" ;;
+            pkg-removed) read -ra p <<< "$rest"; removed+=("${p[@]}") ;;
+            pkg-installed) read -ra p <<< "$rest"; added+=("${p[@]}") ;;
+            group-added) run gpasswd -d "$(sed -n 's/^user //p' "$dir/manifest")" "$rest" || true ;;
+            flatpak-override) run flatpak override --reset "$rest" || true ;;
+            boot-rebuilt) boot=1 ;;
+            fallback-removed) fallback=1 ;;
+        esac
+    done
+    ok "files, services and settings restored"
+    [ -z "$ROOT" ] && run systemctl daemon-reload
+
+    if [ ${#removed[@]} -gt 0 ]; then
+        step "Reinstalling removed packages"
+        local repo=() aur=() p
+        for p in "${removed[@]}"; do if pacman -Si "$p" >/dev/null 2>&1; then repo+=("$p"); else aur+=("$p"); fi; done
+        [ ${#repo[@]} -gt 0 ] && run pacman -S --needed --noconfirm "${repo[@]}"
+        [ ${#aur[@]} -gt 0 ] && warn "From the AUR (install as your user): yay -S ${aur[*]}"
+    fi
+    if [ ${#added[@]} -gt 0 ]; then
+        step "Packages this install added"
+        printf '    %s\n' "${added[@]}" | column -c 100 2>/dev/null || true
+        if ask "Remove them too? (No keeps them; they do nothing unless used)"; then run pacman -Rns --noconfirm "${added[@]}" || warn "some could not be removed (needed by other packages)"; fi
+    fi
+    if [ $boot = 1 ] || [ $fallback = 1 ]; then
+        step "Rebuilding initramfs and GRUB menu"
+        if [ -z "$ROOT" ]; then
+            run dracut-rebuild
+            run grub-mkconfig -o /boot/grub/grub.cfg
+            [ "$DRY" = 1 ] || grub-script-check /boot/grub/grub.cfg
+        fi
+    fi
+    [ "$DRY" = 0 ] && mv "$dir/manifest" "$dir/manifest.rolled-back-$STAMP"
+    printf '\n%sRolled back.%s Reboot to finish:  sudo reboot\n  Log: %s\n' "$c_grn" "$c_off" "$LOG"
+}
+
+case "$MODE" in
+    install) install_all ;;
+    rollback) rollback ;;
+esac

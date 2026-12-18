@@ -1,0 +1,12 @@
+{
+    "barHeight": 52,
+    "animationSpeed": 1.0,
+    "clockFormat": "HH:mm",
+    "dateFormat": "ddd d MMM",
+    "toastMs": 5000,
+    "osdMs": 1500,
+    "showTitle": true,
+    "wallpaperDir": "~/Pictures/Wallpapers",
+    "terminal": "alacritty",
+    "pamService": "duo-lock"
+}

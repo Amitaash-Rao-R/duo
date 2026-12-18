@@ -1,0 +1,286 @@
+#!/bin/bash
+# duo — one command for both sessions (sway on Wayland, i3 on X11). Keybinds call this, so they are identical in both.
+#
+#   duo init                         session start (called once by the sway/i3 config)
+#   duo shell                        start and supervise the Quickshell shell
+#   duo launcher|clipboard|power|keys|dashboard|control|wifi|bluetooth|audio
+#   duo lock | shot [area|full] | pick | dnd | dismiss | dismiss-all
+#   duo wallpaper next|set FILE|apply
+#   duo vol-up|vol-down|vol-mute|mic-mute|bri-up|bri-down
+#   duo idle toggle|status           stay-awake switch
+#   duo fan toggle|status            HP fan full speed / automatic
+#   duo hdmi on|off|status           external HDMI (wired to the NVIDIA GPU)
+#   duo warp toggle|status           Cloudflare WARP, started only when wanted
+#   duo status                       warp=… gpu=… (for the control center)
+#   duo ram                          memory "used" now, and the biggest processes
+set -u
+
+SHELL_DIR=/usr/local/share/duo/shell
+RUN="${XDG_RUNTIME_DIR:-/tmp}/duo"
+CONF="$HOME/.config/duo"
+STATE="$HOME/.local/state/duo"
+QS=$(command -v qs || command -v quickshell || true)
+NV=/sys/bus/pci/devices/0000:01:00.0
+mkdir -p "$RUN" "$STATE" 2>/dev/null && chmod 700 "$RUN"
+
+wayland() { [ -n "${WAYLAND_DISPLAY:-}" ]; }
+wm_msg() { if wayland; then swaymsg "$@"; else i3-msg "$@"; fi; }
+alive() { p=$(cat "$RUN/pid" 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+call() { alive && timeout 3 "$QS" -p "$SHELL_DIR" ipc call duo "$@" 2>/dev/null; }
+say() { notify-send -a osd-info -- "$1" "${2:-}" 2>/dev/null || true; }
+panel() { # panel <name> <page>
+    r=$(call panel "$1" "${2:-main}")
+    case "$r" in ok|locked) ;; *) say "The shell is restarting" "Try again in a moment"; setsid -f "$0" shell >/dev/null 2>&1 ;; esac
+}
+
+# ---------------------------------------------------------------- session start
+init() {
+    local vars="XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME XCURSOR_THEME XCURSOR_SIZE GTK_A11Y NO_AT_BRIDGE SAL_USE_VCLPLUGIN"
+    if wayland; then
+        vars="$vars WAYLAND_DISPLAY SWAYSOCK SDL_VIDEODRIVER ELECTRON_OZONE_PLATFORM_HINT"
+        systemctl --user unset-environment DISPLAY XAUTHORITY I3SOCK GDK_BACKEND _JAVA_AWT_WM_NONREPARENTING 2>/dev/null
+    else
+        vars="$vars DISPLAY XAUTHORITY I3SOCK GDK_BACKEND _JAVA_AWT_WM_NONREPARENTING"
+        systemctl --user unset-environment WAYLAND_DISPLAY SWAYSOCK SDL_VIDEODRIVER ELECTRON_OZONE_PLATFORM_HINT 2>/dev/null
+    fi
+    # shellcheck disable=SC2086
+    dbus-update-activation-environment --systemd $vars 2>/dev/null
+    # portals keep the environment they started with: let them restart on demand with this session's
+    systemctl --user stop xdg-desktop-portal.service xdg-desktop-portal-wlr.service xdg-desktop-portal-gtk.service 2>/dev/null
+
+    if wayland; then
+        setsid -f wl-paste --type text --watch cliphist store >/dev/null 2>&1
+        setsid -f wl-paste --type image --watch cliphist store >/dev/null 2>&1
+    else
+        wallpaper apply
+    fi
+    setsid -f "$0" idle daemon >/dev/null 2>&1
+    setsid -f "$0" shell >/dev/null 2>&1
+}
+
+# ---------------------------------------------------------------- shell supervisor
+shell() {
+    exec 8>"$RUN/shell.lock"; flock -n 8 || exit 0            # one supervisor per session
+    [ -n "$QS" ] || { say "Quickshell is not installed"; exit 1; }
+    export QS_DISABLE_CRASH_HANDLER=1                          # this loop restarts it instead
+    export QSG_RENDER_LOOP=basic                               # one render thread: less memory, same smoothness at 144 Hz here
+    local fails=0 t0 pid
+    rm -f "$RUN/stop"
+    while [ ! -e "$RUN/stop" ]; do
+        t0=$(date +%s)
+        "$QS" -p "$SHELL_DIR" 8>&- >"$STATE/shell.log" 2>&1 &
+        pid=$!; echo "$pid" > "$RUN/pid"
+        trap 'kill $pid 2>/dev/null; rm -f "$RUN/pid"; exit 0' TERM INT HUP
+        wait "$pid"
+        rm -f "$RUN/pid"
+        wm_msg -t get_version >/dev/null 2>&1 || exit 0       # the session has ended
+        [ -e "$RUN/stop" ] && break
+        if [ $(( $(date +%s) - t0 )) -lt 20 ]; then fails=$((fails + 1)); else fails=0; fi
+        cp "$STATE/shell.log" "$STATE/shell.crash.log" 2>/dev/null
+        if [ "$fails" -ge 5 ]; then
+            # keep the session usable: the keybinds for terminal, launcher-less apps and lock still work
+            i3-nagbar -m "duo: the shell keeps crashing. Log: ~/.local/state/duo/shell.crash.log" 8>&- >/dev/null 2>&1 &
+            swaynag -m "duo: the shell keeps crashing. Log: ~/.local/state/duo/shell.crash.log" 8>&- >/dev/null 2>&1 &
+            exit 1
+        fi
+        sleep "$fails"
+    done
+    rm -f "$RUN/stop"
+}
+
+# ---------------------------------------------------------------- lock
+lock_x11() {
+    pgrep -u "$(id -u)" -x i3lock >/dev/null && return 0
+    # palette: bg 1c1f22, text dcd7cb, accent 8fb8de, bad ee8f7c
+    local img=(); [ -s "$STATE/lock.png" ] && img=(--image="$STATE/lock.png" --fill)
+    i3lock "$@" "${img[@]}" --ignore-empty-password --show-failed-attempts --color=1c1f22 \
+        --inside-color=1c1f22cc --ring-color=8fb8deff --line-color=00000000 --separator-color=00000000 \
+        --insidever-color=1c1f22cc --ringver-color=8fb8deff --insidewrong-color=1c1f22cc --ringwrong-color=ee8f7cff \
+        --keyhl-color=dcd7cbff --bshl-color=ee8f7cff --verif-color=dcd7cbff --wrong-color=ee8f7cff \
+        --time-color=dcd7cbff --date-color=a3a9aeff --layout-color=a3a9aeff \
+        --time-font="Atkinson Hyperlegible" --date-font="Atkinson Hyperlegible" --verif-font="Atkinson Hyperlegible" --wrong-font="Atkinson Hyperlegible" \
+        --time-size=96 --date-size=26 --verif-size=20 --wrong-size=20 --radius=90 --ring-width=6 \
+        --clock --time-str="%H:%M" --date-str="%A, %-d %B" --verif-text="Checking" --wrong-text="Wrong password" --noinput-text="" \
+        --indicator --time-pos="ix:iy-260" --date-pos="tx:ty+50" 2>/dev/null \
+    || i3lock "$@" --color=1c1f22                               # plain i3lock options only, if the themed call fails
+}
+lock() {
+    if wayland; then
+        [ "$(call secure)" = true ] && return 0
+        if [ "$(call lock)" = ok ]; then           # return only once the screen is really locked, so suspend waits
+            for _ in $(seq 25); do [ "$(call secure)" = true ] && return 0; sleep 0.1; done
+        fi
+        pgrep -u "$(id -u)" -x swaylock >/dev/null || swaylock -f -c 1c1f22 --inside-color 1c1f22 --ring-color 8fb8de --key-hl-color dcd7cb --text-color dcd7cb --ring-wrong-color ee8f7c
+    else
+        lock_x11 "$@"
+    fi
+}
+
+# ---------------------------------------------------------------- screenshots and colors
+shot() {
+    local mode=${1:-area} dir out
+    dir=$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots
+    mkdir -p "$dir"; out="$dir/$(date +%Y-%m-%d_%H-%M-%S).png"
+    if wayland; then
+        if [ "$mode" = area ] && [ "$(call shot)" = ok ]; then return 0; fi
+        grim -l 1 "$out" || { say "Screenshot failed"; return 1; }
+        wl-copy -t image/png < "$out"
+    else
+        if [ "$mode" = area ]; then maim -u -s -b 2 -c 0.56,0.72,0.87,0.9 "$out" || return 0   # Esc cancels
+        else maim -u "$out" || { say "Screenshot failed"; return 1; }; fi
+        xclip -selection clipboard -t image/png -i < "$out"
+    fi
+    notify-send -a Screenshot -i "$out" -- "Screenshot saved" "Copied to the clipboard" 2>/dev/null
+}
+pick() {
+    local c
+    if wayland; then c=$(hyprpicker -a -f hex 2>/dev/null); else c=$(xcolor -f HEX 2>/dev/null) && printf %s "$c" | xclip -selection clipboard -i; fi
+    [ -n "${c:-}" ] && say "Copied $c" ""
+}
+
+# ---------------------------------------------------------------- wallpaper
+wallpaper() {
+    case "${1:-apply}" in
+        next)
+            [ "$(call wallpaper)" = ok ] && return 0
+            local dir="$HOME/Pictures/Wallpapers" cur list n i
+            cur=$(readlink -f "$CONF/wallpaper" 2>/dev/null)
+            mapfile -t list < <(find -L "$dir" -maxdepth 2 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) | sort)
+            n=${#list[@]}; [ "$n" -gt 0 ] || { say "No pictures in ~/Pictures/Wallpapers"; return 1; }
+            for i in "${!list[@]}"; do [ "${list[$i]}" = "$cur" ] && break; done
+            wallpaper set "${list[$(( (i + 1) % n ))]}" ;;
+        set)
+            [ -f "${2:-}" ] || { echo "duo wallpaper set FILE" >&2; return 1; }
+            mkdir -p "$CONF"; ln -sfn "$(readlink -f "$2")" "$CONF/wallpaper"
+            wallpaper apply
+            call refresh >/dev/null ;;
+        apply)
+            # sway: the shell draws it. i3: xwallpaper sets the root window (picom shows it).
+            # The lock screen (i3lock) gets a darkened copy.
+            wayland && return 0
+            [ -e "$CONF/wallpaper" ] || return 0
+            xwallpaper --zoom "$CONF/wallpaper" 2>/dev/null
+            ( command -v magick >/dev/null && magick "$CONF/wallpaper" -resize 1920x1080^ -gravity center -extent 1920x1080 -blur 0x18 -fill '#1c1f22' -colorize 45% "$STATE/lock.png" 2>/dev/null \
+              || cp -f "$(readlink -f "$CONF/wallpaper")" "$STATE/lock.png" ) & ;;
+    esac
+}
+
+# ---------------------------------------------------------------- idle: dim, lock, screen off, lock before sleep
+idle() {
+    case "${1:-status}" in
+        daemon)
+            exec 9>"$RUN/idle.lock"; flock -n 9 || exit 0
+            if wayland; then
+                exec swayidle -w \
+                    timeout 290 "$0 dim" resume "$0 undim" \
+                    timeout 300 "$0 lock" \
+                    timeout 330 'swaymsg "output * power off"' resume 'swaymsg "output * power on"' \
+                    before-sleep "$0 lock"
+            else
+                xset s 290 10 && xset dpms 0 0 330
+                exec xss-lock -n "$0 dim-until-active" --transfer-sleep-lock -- "$0" lock --nofork
+            fi ;;
+        toggle)
+            if [ -e "$RUN/awake" ]; then
+                rm -f "$RUN/awake"
+                if wayland; then pkill -CONT -u "$(id -u)" -x swayidle; else xset s 290 10 +dpms; xset dpms 0 0 330; fi
+            else
+                : > "$RUN/awake"
+                if wayland; then pkill -STOP -u "$(id -u)" -x swayidle; else xset s off -dpms; fi
+            fi ;;
+        status) [ -e "$RUN/awake" ] && echo awake || echo normal ;;
+    esac
+}
+dim() { : > "$RUN/dimmed"; brightnessctl -q -s -c backlight set 10% 2>/dev/null; }
+undim() { brightnessctl -q -r -c backlight 2>/dev/null; sleep 0.2; rm -f "$RUN/dimmed"; }
+# X11: xss-lock runs this when idle starts and kills it on any activity (or once the lock is up)
+dim_until_active() { dim; trap 'undim; exit 0' TERM INT HUP; while :; do sleep 60 & wait $!; done; }
+
+# ---------------------------------------------------------------- hardware
+fan() {
+    local h p
+    for h in /sys/class/hwmon/hwmon*; do [ "$(cat "$h/name" 2>/dev/null)" = hp ] && p="$h/pwm1_enable"; done
+    [ -n "${p:-}" ] && [ -r "$p" ] || { echo none; return 0; }
+    case "${1:-status}" in
+        status) [ "$(cat "$p")" = 0 ] && echo max || echo auto ;;
+        toggle) if [ "$(cat "$p")" = 0 ]; then echo 2 > "$p"; else echo 0 > "$p"; fi || say "Fan switch failed" "Your user needs to be in the wheel group" ;;
+    esac
+}
+gpu_state() { [ -r "$NV/power/runtime_status" ] && { [ "$(cat "$NV/power/runtime_status")" = suspended ] && echo asleep || echo active; }; }
+hdmi() {
+    case "${1:-status}" in
+        on)
+            if wayland; then
+                touch "$CONF/hdmi"; say "HDMI turns on at your next login" "sway then also uses the NVIDIA GPU, so it stays awake while you are logged in"
+            else
+                xrandr --setprovideroutputsource NVIDIA-G0 modesetting 2>/dev/null || xrandr --setprovideroutputsource 1 0
+                xrandr --auto; say "HDMI on" "The NVIDIA GPU stays awake while a screen is connected"
+            fi ;;
+        off)
+            rm -f "$CONF/hdmi"
+            wayland && say "HDMI turns off at your next login" "" || { xrandr --auto; say "HDMI off"; } ;;
+        status) [ -e "$CONF/hdmi" ] && echo on || echo off ;;
+    esac
+}
+warp() {
+    command -v warp-cli >/dev/null || { echo absent; return 0; }
+    case "${1:-status}" in
+        status) if systemctl is-active -q warp-svc && warp-cli --accept-tos status 2>/dev/null | grep -q Connected; then echo on; else echo off; fi ;;
+        toggle)
+            if [ "$(warp status)" = on ]; then
+                warp-cli --accept-tos disconnect >/dev/null 2>&1; systemctl stop warp-svc    # asks for your password
+            else
+                systemctl start warp-svc || return 1                                          # asks for your password
+                for _ in $(seq 20); do warp-cli --accept-tos status >/dev/null 2>&1 && break; sleep 0.25; done
+                warp-cli --accept-tos connect >/dev/null 2>&1
+            fi ;;
+    esac
+}
+
+# ---------------------------------------------------------------- media keys (the shell sees the change and shows it)
+media() {
+    case "$1" in
+        vol-up)   wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+
+                  case "$(wpctl get-volume @DEFAULT_AUDIO_SINK@)" in *1.00*) call osd volume >/dev/null ;; esac ;;
+        vol-down) wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- ;;
+        vol-mute) wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle ;;
+        mic-mute) wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle ;;
+        bri-up)   brightnessctl -q -c backlight set 5%+ ;;
+        bri-down) brightnessctl -q -c backlight set 5%- ;;
+    esac
+}
+
+ram() {
+    free -m | awk '/^Mem:/ { printf "used: %d MB (of %d MB)\n", $3, $2 }'
+    ps -eo rss=,comm= --sort=-rss | head -12 | awk '{ printf "%7.1f MB  %s\n", $1/1024, $2 }'
+}
+
+case "${1:-}" in
+    init) init ;;
+    shell) shell ;;
+    stop-shell) : > "$RUN/stop"; alive && kill "$(cat "$RUN/pid")" ;;
+    restart-shell) if alive; then kill "$(cat "$RUN/pid")"; else setsid -f "$0" shell >/dev/null 2>&1; fi ;;
+    launcher|clipboard|power|keys|dashboard) panel "$1" ;;
+    control) panel control "${2:-main}" ;;
+    wifi) panel control wifi ;;
+    bluetooth) panel control bt ;;
+    audio) panel control audio ;;
+    lock) shift; lock "$@" ;;
+    shot) shot "${2:-area}" ;;
+    pick) pick ;;
+    dnd) call dnd ;;
+    dismiss) call dismiss ;;
+    dismiss-all) call dismissAll ;;
+    wallpaper) shift; wallpaper "$@" ;;
+    idle) idle "${2:-status}" ;;
+    dim) dim ;;
+    undim) undim ;;
+    dim-until-active) dim_until_active ;;
+    fan) fan "${2:-status}" ;;
+    hdmi) hdmi "${2:-status}" ;;
+    warp) warp "${2:-status}" ;;
+    status) echo "warp=$(warp status)"; echo "gpu=$(gpu_state)" ;;
+    vol-up|vol-down|vol-mute|mic-mute|bri-up|bri-down) media "$1" ;;
+    ram) ram ;;
+    *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
+esac

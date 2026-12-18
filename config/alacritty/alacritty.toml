@@ -1,0 +1,56 @@
+# Alacritty: the terminal in both sessions (native on Wayland and X11). Palette: ~/.config/duo/palette
+[general]
+live_config_reload = true
+
+[env]
+TERM = "alacritty"
+
+[window]
+padding = { x = 12, y = 10 }
+dynamic_padding = true
+opacity = 1.0
+
+[font]
+normal = { family = "JetBrainsMono Nerd Font", style = "Regular" }
+bold = { family = "JetBrainsMono Nerd Font", style = "Bold" }
+italic = { family = "JetBrainsMono Nerd Font", style = "Italic" }
+size = 11.0
+
+[cursor]
+style = { shape = "Beam", blinking = "Off" }
+
+[colors.primary]
+background = "#1c1f22"
+foreground = "#dcd7cb"
+
+[colors.cursor]
+text = "#1c1f22"
+cursor = "#8fb8de"
+
+[colors.selection]
+text = "CellForeground"
+background = "#3a4148"
+
+[colors.search.matches]
+foreground = "#1c1f22"
+background = "#e0b16f"
+
+[colors.normal]
+black = "#2a2f33"
+red = "#ee8f7c"
+green = "#a9c29b"
+yellow = "#e0b16f"
+blue = "#8fb8de"
+magenta = "#c9a7d4"
+cyan = "#8ccbc0"
+white = "#c9c4b8"
+
+[colors.bright]
+black = "#868f96"
+red = "#f4a998"
+green = "#bfd4b2"
+yellow = "#ecc590"
+blue = "#a9cbea"
+magenta = "#dabde2"
+cyan = "#a6dbd2"
+white = "#e8e4da"

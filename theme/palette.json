@@ -1,0 +1,19 @@
+{
+  "_doc": "The one palette. Every config in this repo uses these values; tools/contrast.py checks them against WCAG.",
+  "bg": "#1c1f22",
+  "panel": "#25292d",
+  "text": "#dcd7cb",
+  "dim": "#a3a9ae",
+  "accent": "#8fb8de",
+  "inkAccent": "#16202a",
+  "good": "#a9c29b",
+  "warn": "#e0b16f",
+  "bad": "#ee8f7c",
+  "inkBad": "#2b1611",
+  "border": "#33393e",
+  "selection": "#3a4148",
+  "term": {
+    "black": "#2a2f33", "red": "#ee8f7c", "green": "#a9c29b", "yellow": "#e0b16f", "blue": "#8fb8de", "magenta": "#c9a7d4", "cyan": "#8ccbc0", "white": "#c9c4b8",
+    "brightBlack": "#868f96", "brightRed": "#f4a998", "brightGreen": "#bfd4b2", "brightYellow": "#ecc590", "brightBlue": "#a9cbea", "brightMagenta": "#dabde2", "brightCyan": "#a6dbd2", "brightWhite": "#e8e4da"
+  }
+}

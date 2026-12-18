@@ -1,0 +1,9 @@
+! X11 session: 96 DPI to match sway's scale 1; fonts are sized for the panel instead
+Xft.dpi: 96
+Xft.antialias: 1
+Xft.hinting: 1
+Xft.hintstyle: hintslight
+Xft.rgba: rgb
+Xft.lcdfilter: lcddefault
+Xcursor.theme: Adwaita
+Xcursor.size: 24

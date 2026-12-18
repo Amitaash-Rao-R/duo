@@ -1,0 +1,52 @@
+#!/bin/bash
+# duo-session — starts one of the two sessions with only its own environment.
+#   duo-session sway        Wayland: sway, no XWayland, desktop on the Intel GPU (NVIDIA sleeps)
+#   duo-session i3          X11: starts Xorg on this VT, then i3 (NVIDIA available through prime-run)
+#   duo-session i3-inside   (used by startx)
+# Both share the home folder and app settings; window manager, bar, keys and autostart are per session.
+set -u
+STATE="$HOME/.local/state/duo"
+mkdir -p "$STATE"
+
+common() {
+    export XCURSOR_THEME=Adwaita XCURSOR_SIZE=24
+    export QT_QPA_PLATFORMTHEME=qt6ct SAL_USE_VCLPLUGIN=gtk3
+    # no screen reader in use: skip the accessibility bus (about 15 MB). Remove these two lines if you need Orca.
+    export GTK_A11Y=none NO_AT_BRIDGE=1
+}
+
+# Remove one session's leftovers from the user manager, so the next session starts clean.
+cleanup() {
+    systemctl --user unset-environment WAYLAND_DISPLAY SWAYSOCK DISPLAY XAUTHORITY I3SOCK XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP \
+        XDG_SESSION_TYPE QT_QPA_PLATFORM GDK_BACKEND SDL_VIDEODRIVER ELECTRON_OZONE_PLATFORM_HINT _JAVA_AWT_WM_NONREPARENTING 2>/dev/null
+    systemctl --user stop xdg-desktop-portal.service xdg-desktop-portal-wlr.service xdg-desktop-portal-gtk.service 2>/dev/null
+    pkill -u "$(id -u)" -f 'wl-paste --type' 2>/dev/null
+    rm -rf "${XDG_RUNTIME_DIR:-/tmp}/duo"
+}
+
+case "${1:-}" in
+    sway)
+        common
+        export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway XDG_SESSION_DESKTOP=sway
+        export QT_QPA_PLATFORM=wayland SDL_VIDEODRIVER=wayland ELECTRON_OZONE_PLATFORM_HINT=wayland
+        unset DISPLAY XAUTHORITY I3SOCK GDK_BACKEND _JAVA_AWT_WM_NONREPARENTING
+        # Drive the screen from the Intel GPU only, so the NVIDIA GPU can sleep. "duo hdmi on" adds it back for HDMI.
+        if [ -e /dev/dri/igpu ]; then
+            if [ -e "$HOME/.config/duo/hdmi" ] && [ -e /dev/dri/dgpu ]; then export WLR_DRM_DEVICES=/dev/dri/igpu:/dev/dri/dgpu
+            else export WLR_DRM_DEVICES=/dev/dri/igpu; fi
+        fi
+        sway > "$STATE/sway.log" 2>&1
+        rc=$?; cleanup; exit $rc ;;
+    i3)
+        vt=${XDG_VTNR:-$(fgconsole 2>/dev/null || echo 1)}
+        startx /usr/local/bin/duo-session i3-inside -- "vt$vt" -keeptty -nolisten tcp > "$STATE/xorg-start.log" 2>&1
+        rc=$?; cleanup; exit $rc ;;
+    i3-inside)
+        common
+        export XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=i3 XDG_SESSION_DESKTOP=i3
+        export QT_QPA_PLATFORM=xcb GDK_BACKEND=x11 _JAVA_AWT_WM_NONREPARENTING=1
+        unset WAYLAND_DISPLAY SWAYSOCK SDL_VIDEODRIVER ELECTRON_OZONE_PLATFORM_HINT WLR_DRM_DEVICES
+        [ -r "$HOME/.config/duo/Xresources" ] && xrdb -merge "$HOME/.config/duo/Xresources"
+        exec i3 > "$STATE/i3.log" 2>&1 ;;
+    *) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

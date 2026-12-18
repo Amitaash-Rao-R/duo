@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=i3
+Comment=X11 session (games, X11-only apps)
+Exec=/usr/local/bin/duo-session i3
+Type=Application
+DesktopNames=i3

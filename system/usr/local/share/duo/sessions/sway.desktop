@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Sway
+Comment=Wayland session (no XWayland)
+Exec=/usr/local/bin/duo-session sway
+Type=Application
+DesktopNames=sway

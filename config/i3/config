@@ -1,0 +1,64 @@
+# i3: the X11 session, for X11-only programs and games (Minecraft, Steam). Desktop on Intel, games on NVIDIA via prime-run.
+# Keys shared with sway: ~/.config/duo/keys.conf   Shell (bar, panels): Quickshell, started by "duo init".
+set $mod Mod4
+include ~/.config/duo/keys.conf
+
+# ---- screen: 144 Hz, 96 DPI (fonts are sized for ~141 PPI instead of scaling)
+exec --no-startup-id xrandr --output eDP-1 --mode 1920x1080 --rate 144
+# compositor: only for the shell's rounded, see-through shapes. Fullscreen games are unredirected (no extra latency).
+exec --no-startup-id picom --config ~/.config/picom/picom.conf
+focus_follows_mouse no
+mouse_warping none
+focus_on_window_activation focus
+floating_modifier $mod
+tiling_drag modifier titlebar
+
+# ---- look: same values as sway and the shell
+font pango:Atkinson Hyperlegible 11
+default_border pixel 2
+default_floating_border pixel 2
+hide_edge_borders smart
+gaps inner 12
+gaps outer 0
+# the bar's dock window includes its 12 px curved corners; pull the workspace up by those 12 px so both sessions line up
+gaps top -12
+#                       border  bg      text    indicator child_border
+client.focused          #8fb8de #25292d #dcd7cb #a9c29b   #8fb8de
+client.focused_inactive #33393e #1c1f22 #a3a9ae #33393e   #33393e
+client.unfocused        #33393e #1c1f22 #a3a9ae #33393e   #33393e
+client.urgent           #e0b16f #2b2316 #dcd7cb #e0b16f   #e0b16f
+client.background       #1c1f22
+
+# ---- media keys
+#> Media|Volume up
+bindsym XF86AudioRaiseVolume exec --no-startup-id duo vol-up
+#> Media|Volume down
+bindsym XF86AudioLowerVolume exec --no-startup-id duo vol-down
+#> Media|Mute / unmute
+bindsym XF86AudioMute exec --no-startup-id duo vol-mute
+#> Media|Mute / unmute microphone
+bindsym XF86AudioMicMute exec --no-startup-id duo mic-mute
+#> Media|Brightness up
+bindsym XF86MonBrightnessUp exec --no-startup-id duo bri-up
+#> Media|Brightness down
+bindsym XF86MonBrightnessDown exec --no-startup-id duo bri-down
+#> Media|Play / pause
+bindsym XF86AudioPlay exec --no-startup-id playerctl play-pause
+#> Media|Next track
+bindsym XF86AudioNext exec --no-startup-id playerctl next
+#> Media|Previous track
+bindsym XF86AudioPrev exec --no-startup-id playerctl previous
+
+# ---- window rules
+for_window [class="(?i)pavucontrol"] floating enable
+for_window [class="(?i)nm-connection-editor"] floating enable
+for_window [class="(?i)file-roller"] floating enable
+for_window [window_role="pop-up"] floating enable
+for_window [window_role="dialog"] floating enable
+for_window [window_type="dialog"] floating enable
+for_window [title="^Picture-in-Picture$"] floating enable, sticky enable
+# Steam's small windows float; games and the main window tile or go fullscreen as they ask
+for_window [class="^steam$" title="^(Friends List|Steam - News|Steam Settings)"] floating enable
+
+# ---- start the session: environment for portals and apps, wallpaper, clipboard history, idle, shell
+exec --no-startup-id duo init

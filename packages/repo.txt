@@ -1,0 +1,52 @@
+# Official repository packages for both sessions. The installer checks every name with "pacman -Si" before changing anything.
+# --- Wayland session
+sway
+swayidle
+swaylock            # fallback lock screen if the shell is not running
+wl-clipboard
+grim
+hyprpicker
+xdg-desktop-portal-wlr
+# --- X11 session
+i3-wm
+xorg-server
+xorg-xinit
+xorg-xrandr
+xorg-xset
+xorg-xrdb
+xclip
+xwallpaper
+xss-lock
+picom
+maim
+slop
+xcolor
+# --- login
+greetd
+greetd-tuigreet     # text fallback for the login screen
+# --- shell and look
+quickshell
+alacritty
+qt6ct
+adw-gtk-theme
+papirus-icon-theme
+ttf-atkinson-hyperlegible
+ttf-jetbrains-mono-nerd
+noto-fonts
+noto-fonts-emoji
+terminus-font
+# --- services and tools used by both sessions
+cliphist
+playerctl
+brightnessctl
+libnotify
+xdg-desktop-portal
+xdg-desktop-portal-gtk
+xdg-user-dirs
+power-profiles-daemon
+upower
+nftables
+gamemode
+lib32-gamemode
+pacman-contrib
+kbd

@@ -1,0 +1,2 @@
+# Plugging in or unplugging the charger switches the power profile (balanced on AC, power saver on battery).
+SUBSYSTEM=="power_supply", ATTR{type}=="Mains", ACTION=="change", RUN+="/usr/bin/systemctl --no-block start duo-power.service"

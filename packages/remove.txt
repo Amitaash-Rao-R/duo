@@ -1,0 +1,34 @@
+# Removed after you confirm the list (packages something else still needs are kept automatically).
+# --- the old sessions
+mangowm
+scenefx
+awesome
+xfce4-appfinder
+xfce4-notifyd
+xfce4-panel
+xfce4-power-manager
+xfce4-pulseaudio-plugin
+xfce4-screensaver
+xfce4-screenshooter
+xfce4-session
+xfce4-settings
+xfce4-terminal
+xfdesktop
+xfwm4
+garcon
+weston
+sddm
+# --- replaced by the Quickshell shell or by the new setup
+waybar
+rofi
+mako
+swaybg
+foot
+clipmenu
+polkit-gnome
+xprintidle
+firewalld
+# --- XWayland: the Wayland session runs without it
+xorg-xwayland
+# --- your answer to question 11
+brave-bin

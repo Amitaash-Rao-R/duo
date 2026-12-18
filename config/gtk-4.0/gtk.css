@@ -1,0 +1,35 @@
+/* duo palette for libadwaita (GTK 4). Same colors as GTK 4 / libadwaita, Qt, the terminal and the shell. */
+@define-color accent_color #8fb8de;
+@define-color accent_bg_color #8fb8de;
+@define-color accent_fg_color #16202a;
+@define-color destructive_color #ee8f7c;
+@define-color destructive_bg_color #ee8f7c;
+@define-color destructive_fg_color #2b1611;
+@define-color success_color #a9c29b;
+@define-color warning_color #e0b16f;
+@define-color error_color #ee8f7c;
+@define-color window_bg_color #1c1f22;
+@define-color window_fg_color #dcd7cb;
+@define-color view_bg_color #1c1f22;
+@define-color view_fg_color #dcd7cb;
+@define-color headerbar_bg_color #25292d;
+@define-color headerbar_fg_color #dcd7cb;
+@define-color headerbar_backdrop_color #1c1f22;
+@define-color card_bg_color #25292d;
+@define-color card_fg_color #dcd7cb;
+@define-color dialog_bg_color #25292d;
+@define-color dialog_fg_color #dcd7cb;
+@define-color popover_bg_color #25292d;
+@define-color popover_fg_color #dcd7cb;
+@define-color sidebar_bg_color #25292d;
+@define-color sidebar_fg_color #dcd7cb;
+/* libadwaita 1.6+ also reads these variables */
+:root {
+  --accent-bg-color: #8fb8de; --accent-fg-color: #16202a; --accent-color: #8fb8de;
+  --destructive-bg-color: #ee8f7c; --destructive-fg-color: #2b1611; --destructive-color: #ee8f7c;
+  --success-color: #a9c29b; --warning-color: #e0b16f; --error-color: #ee8f7c;
+  --window-bg-color: #1c1f22; --window-fg-color: #dcd7cb; --view-bg-color: #1c1f22; --view-fg-color: #dcd7cb;
+  --headerbar-bg-color: #25292d; --headerbar-fg-color: #dcd7cb; --card-bg-color: #25292d; --card-fg-color: #dcd7cb;
+  --dialog-bg-color: #25292d; --dialog-fg-color: #dcd7cb; --popover-bg-color: #25292d; --popover-fg-color: #dcd7cb;
+  --sidebar-bg-color: #25292d; --sidebar-fg-color: #dcd7cb;
+}
