@@ -35,6 +35,35 @@ ttf-jetbrains-mono-nerd
 noto-fonts
 noto-fonts-emoji
 terminus-font
+# --- base a fresh "no desktop" EndeavourOS install does not have (already present = skipped)
+pipewire
+pipewire-alsa
+pipewire-pulse
+pipewire-jack
+wireplumber
+sof-firmware        # Alder Lake laptop speakers and microphone
+alsa-ucm-conf
+bluez
+bluez-utils
+networkmanager
+polkit
+mesa
+lib32-mesa
+vulkan-intel
+lib32-vulkan-intel
+intel-media-driver
+mesa-utils          # glxinfo, used by tools/verify.sh
+thunar
+thunar-volman
+tumbler
+gvfs
+file-roller
+firefox
+pavucontrol
+xdg-utils
+git
+base-devel          # to build i3lock-color from the AUR
+prismlauncher       # Minecraft (runs on the NVIDIA GPU in the i3 session)
 # --- services and tools used by both sessions
 cliphist
 playerctl

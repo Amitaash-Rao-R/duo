@@ -195,6 +195,100 @@ as_user() { run runuser -u "$TARGET_USER" -- "$@"; }
 pkgs() { grep -vE '^\s*(#|$)' "$REPO/packages/$1" | awk '{print $1}'; }
 installed() { pacman -Qq "$1" >/dev/null 2>&1; }
 
+# ------------------------------------------------------------------ boot loaders
+# add kernel options to a command line (each only once)
+cmdline_add() {
+    local cmd=$1 p
+    for p in quiet zswap.enabled=0 nvidia_drm.fbdev=0; do
+        case " $cmd " in *" ${p%%=*}="*|*" $p "*) ;; *) cmd="$cmd $p" ;; esac
+    done
+    echo "$cmd" | xargs
+}
+detect_boot() {
+    if [ -n "$ROOT" ]; then BOOT=${DUO_TEST_BOOT:-grub}; ESP=${DUO_TEST_ESP:-/boot/efi}; return 0; fi
+    ESP=$(bootctl --print-esp-path 2>/dev/null || true)
+    if pacman -Qq grub >/dev/null 2>&1 && [ -f /etc/default/grub ] && [ -f /boot/grub/grub.cfg ]; then BOOT=grub
+    elif bootctl is-installed >/dev/null 2>&1 && [ -n "$ESP" ] && [ -f "$ESP/loader/loader.conf" ]; then BOOT=sdboot
+    else die "Boot loader not recognised: neither GRUB (/boot/grub/grub.cfg) nor systemd-boot (bootctl) is set up."; fi
+}
+# ESP: mount on first use instead of at boot (was 1.1 s on the boot path). Mount options only; the ESP itself is untouched.
+esp_automount() {
+    local fs="$ROOT/etc/fstab" tmp mp
+    for mp in /boot/efi /efi; do
+        awk -v m="$mp" '$2 == m && $4 !~ /x-systemd.automount/ { found=1 } END { exit !found }' "$fs" || continue
+        tmp=$(mktemp)
+        awk -v m="$mp" '$2 == m && $4 !~ /x-systemd.automount/ { $4 = $4 ",noauto,x-systemd.automount,x-systemd.idle-timeout=60" } { print }' OFS='\t' "$fs" > "$tmp"
+        if [ -z "$ROOT" ] && ! findmnt --verify --tab-file "$tmp" >> "$LOG" 2>&1; then
+            rm -f "$tmp"; warn "fstab check failed; $mp mount left as it was"; continue
+        fi
+        save "$fs"
+        if [ "$DRY" = 1 ]; then note "[dry-run] fstab: $mp gets noauto,x-systemd.automount"; else cat "$tmp" > "$fs"; fi
+        rm -f "$tmp"; ok "$mp now mounts on demand"
+    done
+}
+boot_grub() {
+    local g="$ROOT/etc/default/grub" cmd f s w t fr fb
+    set_kv "$g" GRUB_TIMEOUT "'2'"
+    set_kv "$g" GRUB_TIMEOUT_STYLE menu
+    # one Linux entry instead of "Advanced options" (no submenu, no recovery, no fallback initramfs), plus Windows
+    set_kv "$g" GRUB_DISABLE_SUBMENU "'y'"
+    set_kv "$g" GRUB_DISABLE_RECOVERY "'true'"
+    set_kv "$g" GRUB_GFXMODE "1920x1080x32,auto"
+    set_kv "$g" GRUB_THEME '"/boot/grub/themes/duo/theme.txt"'
+    cmd=$(sed -n "s/^GRUB_CMDLINE_LINUX_DEFAULT=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "$g" | tail -1)
+    set_kv "$g" GRUB_CMDLINE_LINUX_DEFAULT "'$(cmdline_add "$cmd")'"
+    # GRUB theme: palette images + the UI font rendered for GRUB
+    put_tree "$REPO/theme/grub" "$ROOT/boot/grub/themes/duo"
+    [ -n "$ROOT" ] && return 0
+    fr=$(fc-match -f '%{file}' 'Atkinson Hyperlegible:style=Regular'); fb=$(fc-match -f '%{file}' 'Atkinson Hyperlegible:style=Bold')
+    case "$fr" in *tkinson*) ;; *) die "Atkinson Hyperlegible font file not found (fc-match gave $fr)";; esac
+    for t in "$fr:20:Regular" "$fr:24:Regular" "$fb:24:Bold"; do
+        IFS=: read -r f s w <<< "$t"
+        save "/boot/grub/themes/duo/duo-$w-$s.pf2"
+        run grub-mkfont -n Duo -s "$s" -o "/boot/grub/themes/duo/duo-$w-$s.pf2" "$f"
+    done
+    for f in /boot/initramfs-*-fallback.img; do manifest "fallback-removed"; save "$f"; run rm -f "$f"; done
+    run_shown dracut-rebuild
+    ok "initramfs rebuilt (host-only, no fallback image, console font included)"
+    save /boot/grub/grub.cfg
+    run_shown grub-mkconfig -o /boot/grub/grub.cfg
+    if [ "$DRY" = 0 ]; then
+        grub-script-check /boot/grub/grub.cfg || die "The new GRUB menu failed its syntax check. Restore with --rollback."
+        grep -q "^menuentry '" /boot/grub/grub.cfg || die "The new GRUB menu has no Linux entry. Restore with --rollback."
+        if grep -qi windows "$BK/files/boot/grub/grub.cfg" 2>/dev/null && ! grep -qi windows /boot/grub/grub.cfg; then
+            die "Windows was in the old GRUB menu but is missing from the new one. Restore with --rollback."
+        fi
+        grep -E "^(menuentry|submenu) " /boot/grub/grub.cfg | sed "s/^/      /; s/ --class.*//; s/ {\$//" | tee -a "$LOG"
+    fi
+    manifest "boot-rebuilt grub"
+    ok "GRUB menu: 2 s, one entry per system, themed"
+}
+# systemd-boot (EndeavourOS default): menu timeout in loader.conf, options in /etc/kernel/cmdline, entries by kernel-install.
+# systemd-boot cannot be themed; it shows Linux, Windows (found on the ESP by itself) and firmware setup.
+boot_sdboot() {
+    local lc="$ROOT$ESP/loader/loader.conf" kc="$ROOT/etc/kernel/cmdline" tmp f
+    tmp=$(mktemp)
+    { grep -vE '^\s*(timeout|console-mode|editor)\b' "$lc" 2>/dev/null; printf 'timeout 2\nconsole-mode keep\neditor no\n'; } > "$tmp"
+    if ! cmp -s "$tmp" "$lc"; then save "$lc"; [ "$DRY" = 1 ] || cat "$tmp" > "$lc"; ok "boot menu: 2 s"; fi
+    rm -f "$tmp"
+    if [ -f "$kc" ]; then
+        tmp=$(mktemp); cmdline_add "$(cat "$kc")" > "$tmp"
+        if ! cmp -s "$tmp" "$kc"; then save "$kc"; [ "$DRY" = 1 ] || cat "$tmp" > "$kc"; fi
+        rm -f "$tmp"
+    else
+        warn "/etc/kernel/cmdline not found: kernel options left as they are"
+    fi
+    # remove the fallback entries and images (the switch above stops new ones)
+    for f in "$ROOT$ESP"/loader/entries/*fallback*.conf "$ROOT$ESP"/*/*/initrd-fallback; do
+        manifest "fallback-removed"; save "$f"; run rm -f "$f"
+    done
+    [ -n "$ROOT" ] && return 0
+    run_shown reinstall-kernels
+    manifest "boot-rebuilt sdboot"
+    [ "$DRY" = 1 ] || bootctl list --no-pager 2>/dev/null | grep -E '^\s*title:' | sed 's/^/      /' | tee -a "$LOG"
+    ok "systemd-boot: 2 s, Linux + Windows, entries rebuilt with the new options and initramfs"
+}
+
 # =================================================================== INSTALL
 install_all() {
     CHANGED=0
@@ -219,6 +313,13 @@ install_all() {
         ping -c1 -W3 archlinux.org >/dev/null 2>&1 || warn "No network? Packages may fail to download. Connect with: nmtui"
     fi
     ok "user $TARGET_USER, home $UHOME"
+    detect_boot
+    ok "boot loader: $([ "$BOOT" = grub ] && echo GRUB || echo systemd-boot)${ESP:+, ESP at $ESP}"
+    NVIDIA=0
+    for p in "$ROOT"/sys/bus/pci/devices/*; do
+        [ "$(cat "$p/vendor" 2>/dev/null)" = 0x10de ] && case "$(cat "$p/class" 2>/dev/null)" in 0x03*) NVIDIA=1 ;; esac
+    done
+    [ "$NVIDIA" = 1 ] && ok "NVIDIA GPU found: its driver and prime-run are installed too"
 
     # ---------------------------------------------------------- 2. save state
     step "2/9  Saving the package list and current settings"
@@ -244,9 +345,16 @@ install_all() {
     # ---------------------------------------------------------- 3. packages
     step "3/9  Packages (system update + what both sessions need)"
     # keep the next initramfs build lean before pacman may rebuild it
-    set_kv "$ROOT/etc/eos-dracut.conf" NO_DRACUT_FALLBACK '"true"'
+    [ -f "$ROOT/etc/eos-dracut.conf" ] && set_kv "$ROOT/etc/eos-dracut.conf" NO_DRACUT_FALLBACK '"true"'
+    [ -f "$ROOT/etc/kernel-install-for-dracut.conf" ] && set_kv "$ROOT/etc/kernel-install-for-dracut.conf" NO_DRACUT_FALLBACK '"true"'
     local want=() new=()
     mapfile -t want < <(pkgs repo.txt)
+    if [ "$NVIDIA" = 1 ]; then
+        want+=(nvidia-utils lib32-nvidia-utils nvidia-prime)
+        if installed nvidia-open || installed nvidia-open-dkms || installed nvidia || installed nvidia-dkms; then :
+        elif [ "$(pacman -Qq linux linux-lts linux-zen linux-hardened 2>/dev/null | wc -l)" = 1 ] && installed linux; then want+=(nvidia-open)
+        else want+=(nvidia-open-dkms); for p in linux linux-lts linux-zen linux-hardened; do installed "$p" && want+=("$p-headers"); done; fi
+    fi
     for p in "${want[@]}"; do installed "$p" || new+=("$p"); done
     [ ${#new[@]} -gt 0 ] && note "new: ${new[*]}"
     [ ${#new[@]} -gt 0 ] && manifest "pkg-installed ${new[*]}"
@@ -255,9 +363,16 @@ install_all() {
     ok "repository packages ready"
     for p in $(pkgs aur.txt); do
         installed "$p" && continue
-        command -v yay >/dev/null || die "$p is needed from the AUR, but yay is not installed."
         manifest "pkg-installed $p"
-        as_user yay -S --needed --noconfirm "$p"
+        if command -v yay >/dev/null; then
+            as_user yay -S --needed --noconfirm "$p"
+        else   # no AUR helper: build it the plain way (git + makepkg, as your user)
+            local b; b=$(mktemp -d); chown "$OWN" "$b"
+            as_user git clone --depth 1 "https://aur.archlinux.org/$p.git" "$b/$p"
+            run runuser -u "$TARGET_USER" -- sh -c "cd '$b/$p' && makepkg -s --noconfirm"
+            run pacman -U --noconfirm "$b/$p"/*.pkg.tar.zst
+            rm -rf "$b"
+        fi
     done
     ok "AUR packages ready"
 
@@ -295,68 +410,18 @@ EOF
     ok "installed (shell in /usr/local/share/duo/shell, commands duo / duo-session / duo-greeter)"
 
     # ---------------------------------------------------------- 5. boot
-    step "5/9  Boot: GRUB menu, kernel options, initramfs, mounts, journal"
-    local g="$ROOT/etc/default/grub" cmd
-    set_kv "$g" GRUB_TIMEOUT "'2'"
-    set_kv "$g" GRUB_TIMEOUT_STYLE menu
-    # one Linux entry instead of "Advanced options" (no submenu, no recovery, no fallback initramfs), plus Windows
-    set_kv "$g" GRUB_DISABLE_SUBMENU "'y'"
-    set_kv "$g" GRUB_DISABLE_RECOVERY "'true'"
-    set_kv "$g" GRUB_GFXMODE "1920x1080x32,auto"
-    set_kv "$g" GRUB_THEME '"/boot/grub/themes/duo/theme.txt"'
-    cmd=$(sed -n "s/^GRUB_CMDLINE_LINUX_DEFAULT=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "$g" | tail -1)
-    for p in quiet zswap.enabled=0 nvidia_drm.fbdev=0; do
-        case " $cmd " in *" ${p%%=*}="*|*" $p "*) ;; *) cmd="$cmd $p" ;; esac
-    done
-    set_kv "$g" GRUB_CMDLINE_LINUX_DEFAULT "'$(echo "$cmd" | xargs)'"
-    # GRUB theme: palette images + the UI font rendered for GRUB
-    put_tree "$REPO/theme/grub" "$ROOT/boot/grub/themes/duo"
-    if [ -z "$ROOT" ]; then
-        local fr fb t
-        fr=$(fc-match -f '%{file}' 'Atkinson Hyperlegible:style=Regular'); fb=$(fc-match -f '%{file}' 'Atkinson Hyperlegible:style=Bold')
-        case "$fr" in *tkinson*) ;; *) die "Atkinson Hyperlegible font file not found (fc-match gave $fr)";; esac
-        for t in "$fr:20:Regular" "$fr:24:Regular" "$fb:24:Bold"; do
-            IFS=: read -r f s w <<< "$t"
-            save "/boot/grub/themes/duo/duo-$w-$s.pf2"
-            run grub-mkfont -n Duo -s "$s" -o "/boot/grub/themes/duo/duo-$w-$s.pf2" "$f"
-        done
-    fi
+    step "5/9  Boot: boot menu, kernel options, initramfs, mounts, journal"
+    # no fallback initramfs (both EndeavourOS initramfs tools read this switch)
+    [ -f "$ROOT/etc/eos-dracut.conf" ] && set_kv "$ROOT/etc/eos-dracut.conf" NO_DRACUT_FALLBACK '"true"'
+    [ -f "$ROOT/etc/kernel-install-for-dracut.conf" ] && set_kv "$ROOT/etc/kernel-install-for-dracut.conf" NO_DRACUT_FALLBACK '"true"'
     # console: Terminus 22 px bold (readable at 141 PPI), palette colors
     set_kv "$ROOT/etc/vconsole.conf" FONT ter-v22b
-    # ESP: mount on first use instead of at boot (was 1.1 s on the boot path). Mount options only; the ESP itself is untouched.
-    local fs="$ROOT/etc/fstab" tmp
-    if awk '$2 == "/boot/efi" && $4 !~ /x-systemd.automount/ { found=1 } END { exit !found }' "$fs"; then
-        tmp=$(mktemp)
-        awk '$2 == "/boot/efi" && $4 !~ /x-systemd.automount/ { $4 = $4 ",noauto,x-systemd.automount,x-systemd.idle-timeout=60" } { print }' OFS='\t' "$fs" > "$tmp"
-        if [ -z "$ROOT" ] && ! findmnt --verify --tab-file "$tmp" >> "$LOG" 2>&1; then
-            rm -f "$tmp"; warn "fstab check failed; /boot/efi mount left as it was"
-        else
-            save "$fs"
-            if [ "$DRY" = 1 ]; then note "[dry-run] fstab: /boot/efi gets noauto,x-systemd.automount"; else cat "$tmp" > "$fs"; fi
-            rm -f "$tmp"; ok "/boot/efi now mounts on demand"
-        fi
-    fi
-    if [ -z "$ROOT" ]; then
-        if [ -f /boot/initramfs-linux-fallback.img ]; then
-            manifest "fallback-removed"
-            run rm -f /boot/initramfs-linux-fallback.img
-        fi
-        run journalctl --vacuum-size=100M
-        run_shown dracut-rebuild
-        ok "initramfs rebuilt (host-only, no fallback image, console font included)"
-        save /boot/grub/grub.cfg
-        run_shown grub-mkconfig -o /boot/grub/grub.cfg
-        if [ "$DRY" = 0 ]; then
-            grub-script-check /boot/grub/grub.cfg || die "The new GRUB menu failed its syntax check. Restore with --rollback."
-            grep -q "^menuentry 'EndeavourOS" /boot/grub/grub.cfg || die "The new GRUB menu has no EndeavourOS entry. Restore with --rollback."
-            if grep -qi windows "$BK/files/boot/grub/grub.cfg" 2>/dev/null && ! grep -qi windows /boot/grub/grub.cfg; then
-                die "Windows was in the old GRUB menu but is missing from the new one. Restore with --rollback."
-            fi
-            grep -E "^(menuentry|submenu) " /boot/grub/grub.cfg | sed "s/^/      /; s/ --class.*//; s/ {\$//" | tee -a "$LOG"
-        fi
-        manifest "boot-rebuilt"
-        ok "GRUB menu: 2 s, one entry per system, themed"
-    fi
+    esp_automount
+    [ -z "$ROOT" ] && run journalctl --vacuum-size=100M
+    case "$BOOT" in
+        grub) boot_grub ;;
+        sdboot) boot_sdboot ;;
+    esac
 
     # ---------------------------------------------------------- 6. services
     step "6/9  Services (login manager, firewall, power, on-demand docker/libvirt/WARP)"
@@ -374,6 +439,8 @@ EOF
         svc disable libvirtd.service
         svc enable libvirtd.socket
         svc disable warp-svc.service
+        svc enable NetworkManager.service
+        svc enable bluetooth.service
         svc enable duo-power.service
         svc enable duo-vtrgb.service
         svc enable power-profiles-daemon.service
@@ -385,7 +452,7 @@ EOF
 
     # ---------------------------------------------------------- 7. your settings
     step "7/9  Your settings (both sessions, theme, apps)"
-    local C="$UHOME/.config" stage
+    local C="$UHOME/.config" stage tmp
     # fill in the per-user values first, so a second run finds identical files and changes nothing
     stage=$(mktemp -d)
     cp -a "$REPO/config/." "$stage/"
@@ -433,11 +500,13 @@ EOF
     fi
     # Minecraft (Prism): NVIDIA GPU and GameMode for every instance that does not override them
     local prism="$UHOME/.local/share/PrismLauncher/prismlauncher.cfg"
-    if [ -f "$prism" ]; then
-        set_kv "$prism" UseDiscreteGpu true
-        set_kv "$prism" EnableFeralGamemode true
-        ok "Prism Launcher: discrete GPU + GameMode on"
+    if [ ! -f "$prism" ]; then          # fresh install: Prism keeps these and fills in the rest on first start
+        tmp=$(mktemp); printf 'UseDiscreteGpu=true\nEnableFeralGamemode=true\n' > "$tmp"
+        put "$tmp" "$prism" 644 "$OWN"; rm -f "$tmp"
     fi
+    set_kv "$prism" UseDiscreteGpu true
+    set_kv "$prism" EnableFeralGamemode true
+    ok "Prism Launcher: discrete GPU + GameMode on"
     getent group gamemode >/dev/null 2>&1 && ! id -nG "$TARGET_USER" | grep -qw gamemode && { manifest "group-added gamemode"; run gpasswd -a "$TARGET_USER" gamemode; }
     # Bitwarden (Flatpak, Electron) runs natively on Wayland
     if [ -z "$ROOT" ] && flatpak info com.bitwarden.desktop >/dev/null 2>&1; then
@@ -592,7 +661,7 @@ rollback() {
             pkg-installed) read -ra p <<< "$rest"; added+=("${p[@]}") ;;
             group-added) run gpasswd -d "$(sed -n 's/^user //p' "$dir/manifest")" "$rest" || true ;;
             flatpak-override) run flatpak override --reset "$rest" || true ;;
-            boot-rebuilt) boot=1 ;;
+            boot-rebuilt*) boot=1 ;;
             fallback-removed) fallback=1 ;;
         esac
     done
@@ -614,9 +683,13 @@ rollback() {
     if [ $boot = 1 ] || [ $fallback = 1 ]; then
         step "Rebuilding initramfs and GRUB menu"
         if [ -z "$ROOT" ]; then
-            run dracut-rebuild
-            run grub-mkconfig -o /boot/grub/grub.cfg
-            [ "$DRY" = 1 ] || grub-script-check /boot/grub/grub.cfg
+            if [ -f /boot/grub/grub.cfg ] && pacman -Qq grub >/dev/null 2>&1; then
+                run dracut-rebuild
+                run grub-mkconfig -o /boot/grub/grub.cfg
+                [ "$DRY" = 1 ] || grub-script-check /boot/grub/grub.cfg
+            elif command -v reinstall-kernels >/dev/null; then
+                run reinstall-kernels
+            fi
         fi
     fi
     [ "$DRY" = 0 ] && mv "$dir/manifest" "$dir/manifest.rolled-back-$STAMP"

@@ -29,7 +29,7 @@ Hardware this was built for: HP Victus 15-fa0xxx, i7-12650H, RTX 3050 Laptop (nv
 7. NVIDIA: **sleeps at idle**. sway drives only the Intel GPU. HDMI (wired to the NVIDIA GPU): `duo hdmi on` (i3: immediately; sway: from the next login).
 8. Docker, libvirt and WARP: **start when used** (docker and libvirt on their sockets; WARP from the control center).
 9. Firewall: **nftables** (no resident daemon) instead of firewalld. Incoming dropped, outgoing allowed, docker/libvirt untouched.
-10. GRUB: **2 s menu** with Windows listed, themed. **"Advanced options" removed**: no submenu, no recovery entry, no fallback initramfs (it was 84 MB and rebuilt on every kernel update).
+10. Boot menu: **2 s** with Windows listed; GRUB is themed (systemd-boot cannot be). **"Advanced options" removed**: no submenu, no recovery entry, no fallback initramfs (it was 84 MB and rebuilt on every kernel update).
 11. Brave: **removed** (Firefox is native on Wayland).
 12. Old sessions and tools: **removed after you confirm the list** (XFCE, awesome, mango, waybar, rofi, mako, foot, sddm, weston, firewalld, XWayland, …).
 13. Shell: **the Notch design**, ported to both sessions, in the new palette.
@@ -58,12 +58,26 @@ theme/                     palette.json, wallpapers (generated), GRUB theme
 tools/verify.sh            Phase 5 checks;  tools/contrast.py  WCAG table;  tools/make-assets.py  regenerates images
 ```
 
+## Fresh EndeavourOS ("No Desktop" install)
+
+Works as is. The installer finds what is missing (sound, Bluetooth, Intel graphics, NVIDIA driver + `prime-run`,
+file manager, Firefox, Prism Launcher, …) and installs it.
+
+- Boot loader: **GRUB** gets the themed 2 s menu without "Advanced options". **systemd-boot** (the EndeavourOS
+  default) gets a 2 s menu, no fallback entries and the same kernel options; it cannot be themed. Windows shows up in
+  both if it is installed.
+- NVIDIA: found by itself; `nvidia-open` (or `nvidia-open-dkms` with other kernels) is installed if missing.
+- No yay: i3lock-color is built from the AUR with git + makepkg.
+- Log in on the text console as your user, connect to the network (`nmtui`), then follow the steps below
+  (step 3 is not needed: there is no graphical login yet).
+
 ## Install (Phase 4, from a text console)
 
 1. Save your work, press **Ctrl+Alt+F3**, log in.
 2. Network: it normally stays connected. If not: `nmcli device wifi connect "NAME" --ask`
 3. Stop the graphical login: `sudo systemctl stop display-manager`
 4. Unpack the repo (if it is not there yet): `tar -xzf ~/Downloads/duo.tar.gz -C ~`
+   (on a fresh install, copy duo.tar.gz from a USB stick: `lsblk`, then `sudo mount /dev/sdX1 /mnt && cp /mnt/duo.tar.gz ~`)
 5. Optional preview: `cd ~/duo && sudo ./install.sh --dry-run`
 6. Install: `cd ~/duo && sudo ./install.sh`
    It updates the system (`pacman -Syu`), installs, configures, then shows the packages it wants to remove and waits for **y**.
