@@ -3,6 +3,11 @@ title-text: ""
 desktop-image: "background.png"
 desktop-color: "#1c1f22"
 terminal-font: "Duo Regular 20"
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
+terminal-border: "0"
 
 + boot_menu {
     left = 32%

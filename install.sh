@@ -199,7 +199,7 @@ installed() { pacman -Qq "$1" >/dev/null 2>&1; }
 # add kernel options to a command line (each only once)
 cmdline_add() {
     local cmd=$1 p
-    for p in quiet zswap.enabled=0 nvidia_drm.fbdev=0; do
+    for p in quiet loglevel=3 rd.udev.log_level=3 udev.log_level=3 systemd.show_status=false rd.systemd.show_status=false vt.global_cursor_default=0 fbcon=nodefer zswap.enabled=0 nvidia_drm.fbdev=0; do
         case " $cmd " in *" ${p%%=*}="*|*" $p "*) ;; *) cmd="$cmd $p" ;; esac
     done
     echo "$cmd" | xargs
@@ -235,6 +235,8 @@ boot_grub() {
     set_kv "$g" GRUB_DISABLE_RECOVERY "'true'"
     set_kv "$g" GRUB_GFXMODE "1920x1080x32,auto"
     set_kv "$g" GRUB_THEME '"/boot/grub/themes/duo/theme.txt"'
+    set_kv "$g" GRUB_DISABLE_BOOTNEXT true          # no duplicate "EFI BootNext" entries
+    grep -q '^GRUB_BACKGROUND=' "$g" && { save "$g"; [ "$DRY" = 1 ] || sed -i 's/^GRUB_BACKGROUND=/#GRUB_BACKGROUND=/' "$g"; }
     cmd=$(sed -n "s/^GRUB_CMDLINE_LINUX_DEFAULT=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "$g" | tail -1)
     set_kv "$g" GRUB_CMDLINE_LINUX_DEFAULT "'$(cmdline_add "$cmd")'"
     # GRUB theme: palette images + the UI font rendered for GRUB
