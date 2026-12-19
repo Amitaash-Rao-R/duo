@@ -50,16 +50,16 @@ Scope {
                     Txt { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDateTime(clock.date, "dddd, d MMMM"); font.pixelSize: 26 }
                 }
 
-                // the notch, carrying the lock state
+                // the top pill, carrying the lock state
                 Blob {
-                    id: notch
+                    id: pill
                     anchors.horizontalCenter: parent.horizontalCenter
                     readonly property bool msg: LockState.message !== ""
                     width: msg ? Math.min(560, m.implicitWidth + 74) : 64
                     height: Settings.barHeight
                     Behavior on width { Anim { len: 360 } }
                     Icon { id: li; x: 23; height: parent.height; text: Icons.lock; size: 19; color: LockState.failed ? Theme.bad : Theme.text }
-                    Txt { id: m; anchors { left: li.right; leftMargin: 10; right: parent.right; rightMargin: 16 } height: parent.height; text: LockState.message; font.pixelSize: 18; opacity: notch.msg ? 1 : 0; Behavior on opacity { NumberAnimation { duration: Settings.ms(200) } } }
+                    Txt { id: m; anchors { left: li.right; leftMargin: 10; right: parent.right; rightMargin: 16 } height: parent.height; text: LockState.message; font.pixelSize: 18; opacity: pill.msg ? 1 : 0; Behavior on opacity { NumberAnimation { duration: Settings.ms(200) } } }
                 }
 
                 Rectangle {

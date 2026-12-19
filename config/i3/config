@@ -60,5 +60,5 @@ for_window [title="^Picture-in-Picture$"] floating enable, sticky enable
 # Steam's small windows float; games and the main window tile or go fullscreen as they ask
 for_window [class="^steam$" title="^(Friends List|Steam - News|Steam Settings)"] floating enable
 
-# ---- start the session: environment for portals and apps, wallpaper, clipboard history, idle, shell
+# ---- start the session: environment for portals and apps, wallpaper, clipboard history, idle (paused while media plays), shell
 exec --no-startup-id duo init

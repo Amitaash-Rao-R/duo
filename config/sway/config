@@ -42,6 +42,12 @@ client.focused          #8fb8de #25292d #dcd7cb #a9c29b   #8fb8de
 client.focused_inactive #33393e #1c1f22 #a3a9ae #33393e   #33393e
 client.unfocused        #33393e #1c1f22 #a3a9ae #33393e   #33393e
 client.urgent           #e0b16f #2b2316 #dcd7cb #e0b16f   #e0b16f
+# SwayFX: round windows to match the bar (12 px, same as the gaps), soft shadows
+corner_radius 12
+smart_corner_radius off
+shadows enable
+shadow_blur_radius 18
+shadow_color #00000066
 
 # ---- media keys (also work on the lock screen)
 #> Media|Volume up
@@ -70,5 +76,5 @@ for_window [app_id="org.gnome.FileRoller"] floating enable
 for_window [title="^Picture-in-Picture$"] floating enable, sticky enable
 for_window [app_id="thunar" title="^File Operation Progress$"] floating enable
 
-# ---- start the session: environment for portals and apps, clipboard history, idle, shell
+# ---- start the session: environment for portals and apps, clipboard history, idle (paused while media plays), shell
 exec duo init

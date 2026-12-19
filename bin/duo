@@ -55,6 +55,7 @@ init() {
         wallpaper apply
     fi
     setsid -f "$0" idle daemon >/dev/null 2>&1
+    setsid -f duo-media-awake >/dev/null 2>&1
     setsid -f "$0" shell >/dev/null 2>&1
 }
 

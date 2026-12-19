@@ -366,7 +366,15 @@ install_all() {
     for p in $(pkgs aur.txt); do
         installed "$p" && continue
         manifest "pkg-installed $p"
-        if command -v yay >/dev/null; then
+        if [ "$p" = swayfx ]; then   # replaces sway (same commands, adds rounded corners and shadows)
+            local b; b=$(mktemp -d); chown "$OWN" "$b"
+            as_user git clone --depth 1 "https://aur.archlinux.org/$p.git" "$b/$p"
+            say "  building swayfx (it may ask for your password to install build tools)"
+            runuser -u "$TARGET_USER" -- sh -c "cd '$b/$p' && makepkg -s --noconfirm" 2>&1 | tee -a "$LOG" | tail -3
+            installed sway && run pacman -Rdd --noconfirm sway
+            run pacman -U --noconfirm "$b/$p"/*.pkg.tar.zst
+            rm -rf "$b"
+        elif command -v yay >/dev/null; then
             as_user yay -S --needed --noconfirm "$p"
         else   # no AUR helper: build it the plain way (git + makepkg, as your user)
             local b; b=$(mktemp -d); chown "$OWN" "$b"
@@ -387,6 +395,7 @@ install_all() {
     put "$REPO/bin/duo" "$ROOT/usr/local/bin/duo" 755
     put "$REPO/bin/duo-session" "$ROOT/usr/local/bin/duo-session" 755
     put "$REPO/bin/duo-greeter" "$ROOT/usr/local/bin/duo-greeter" 755
+    put "$REPO/bin/duo-media-awake" "$ROOT/usr/local/bin/duo-media-awake" 755
     put_tree "$REPO/theme/wallpapers" "$ROOT/usr/local/share/duo/wallpapers"
     put "$REPO/theme/wallpapers/01-mist.png" "$ROOT/usr/local/share/duo/wallpapers/greeter.png"
     # login screen: your account, both sessions (the greeter user cannot read your home folder)

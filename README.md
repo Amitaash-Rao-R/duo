@@ -21,7 +21,7 @@ Hardware this was built for: HP Victus 15-fa0xxx, i7-12650H, RTX 3050 Laptop (nv
 ## Decisions (you chose "the best option" for all)
 
 1. Window managers: **sway + i3**. One keybind file and one IPC (Quickshell talks to both the same way).
-2. Plain **sway** (official repos, lowest memory, no AUR rebuilds), not SwayFX. Rounded corners come from the shell, not the windows.
+2. **SwayFX** (sway with rounded corners and shadows, from the AUR). Windows are rounded 12 px to meet the bar's curve; in i3, picom rounds them the same way.
 3. Login: **greetd + a Quickshell greeter** (looks like the lock screen; uses no memory after login). If it fails, **tuigreet** starts by itself. Text logins on Ctrl+Alt+F2…F6 always work.
 4. X11 compositor: **picom**, only for the shell's see-through shapes. No shadows, fades or blur; fullscreen games skip it.
 5. Accent: **blue** (safe for red-green color blindness; status is never color-only).
@@ -39,11 +39,12 @@ Hardware this was built for: HP Victus 15-fa0xxx, i7-12650H, RTX 3050 Laptop (nv
 ```
 install.sh                 installer: --dry-run, --rollback [STAMP], --user NAME
 packages/repo.txt          what gets installed (every name is checked with pacman -Si first)
-packages/aur.txt           i3lock-color (already on your laptop)
+packages/aur.txt           i3lock-color, swayfx (built with git + makepkg if yay is missing)
 packages/remove.txt        removal candidates (shown and confirmed before anything is removed)
 bin/duo                    one command for both sessions (keybinds call it): duo --help
 bin/duo-session            starts sway or i3 with only its own environment
 bin/duo-greeter            login screen launcher (greeter sway + Quickshell, tuigreet fallback)
+bin/duo-media-awake        keeps the screen awake while media plays
 shell/                     the Quickshell shell (installed to /usr/local/share/duo/shell)
   shell.qml                picks the Wayland or X11 parts at start
   greeter.qml              login screen
@@ -146,19 +147,38 @@ RGB subpixel order (BOE panel, RGB stripe).
 | Super+Enter | terminal (Alacritty) | Super+Q | close window |
 | Alt+Space / Super+D | app launcher (also sums) | Super+F | fullscreen |
 | Super+E | files | Super+Space | float / tile |
+| Super+M | one window at a time (tabbed), again to tile | Super+H/J/K/L | focus (vim keys; arrows work too) |
+| Super+` | drop-down terminal | Super+Shift+H/J/K/L | move window (vim keys) |
 | Super+Shift+W | browser | Super+Shift+Space | focus floating / tiled |
-| Super+V | clipboard history | Super+G / Super+Shift+T | split toggle / tabbed |
+| Super+V | clipboard history | Super+G / Super+Shift+T / Super+Shift+Y | split toggle / tabbed / stacking |
 | Super+A | calendar and notifications | Super+R | resize mode |
 | Super+X | control center | Super+arrows | focus |
 | Super+W / Super+B | Wi-Fi / Bluetooth | Super+Shift+arrows | move window |
 | Super+/ | searchable list of all shortcuts | Super+1…9 | workspace |
 | Super+T | next wallpaper | Super+Shift+1…9 | send window to workspace |
-| Super+L | lock | Super+Tab | previous workspace |
+| Super+Ctrl+L | lock | Super+Tab | previous workspace |
 | Super+Esc | power menu | Super+− / Super+Shift+− | scratchpad show / hide |
 | Print / Super+Shift+S | screenshot (area or window) | Super+Ctrl+←/→ | workspace to other monitor |
 | Shift+Print | screenshot (whole screen) | Super+C / Super+Shift+C | dismiss / clear notifications |
 | Super+Shift+P | pick a color | Super+Shift+R | reload WM config |
 | media keys | volume, mic, brightness, player | Super+Shift+B | restart the shell |
+
+## Layouts
+
+Split side by side (default), split stacked (Super+G), tabbed (Super+Shift+T, or Super+M to toggle), stacking
+(Super+Shift+Y), floating (Super+Space), fullscreen (Super+F), scratchpad (Super+Shift+− hides a window,
+Super+− shows it; Super+` is a drop-down terminal), resize mode (Super+R). Super+Shift+G returns to split.
+
+## Idle
+
+| Idle for | sway | i3 |
+|---|---|---|
+| 4 min 50 s | dim to 10 % (swayidle) | dim to 10 % (xss-lock) |
+| 5 min | Quickshell lock | i3lock-color |
+| 5 min 30 s | screen off | screen off (DPMS) |
+| suspend / lid | lock first | lock first |
+
+Nothing dims or locks while a media player is playing (`duo-media-awake`, via MPRIS), or while Stay awake is on (Super+X).
 
 ## Which app runs where
 
@@ -172,6 +192,7 @@ RGB subpixel order (BOE panel, RGB stripe).
 | Steam + Among Us, Eternium, Terraria | **i3** | the Steam client is X11-only. Per game: Properties → Launch options `prime-run %command%` |
 | xschem, ngspice plot windows | **i3** | X11 programs |
 | Brave | removed | if you reinstall it: `--ozone-platform=wayland` in `~/.config/brave-flags.conf` |
+| Cloudflare WARP | either | `yay -S cloudflare-warp-bin`, then the WARP button in Super+X starts and stops it |
 
 ## Boot
 
