@@ -103,12 +103,5 @@ Item {
                 }
             }
         }
-        Txt {
-            visible: root.wins.length === 0
-            height: parent.height
-            leftPadding: 6
-            text: ({ splith: "Tiling", splitv: "Tiling", tabbed: "Tabbed", stacked: "Stacked" })[Wm.layoutOn(root.mon)] ?? ""
-            font.pixelSize: 15; color: Theme.dim
-        }
     }
 }
