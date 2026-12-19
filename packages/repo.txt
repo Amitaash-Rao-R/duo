@@ -67,6 +67,7 @@ prismlauncher       # Minecraft (runs on the NVIDIA GPU in the i3 session)
 # --- services and tools used by both sessions
 cliphist
 playerctl
+mpv                 # video player (Intel GPU; "mpv (NVIDIA)" or mpv-nv for the NVIDIA GPU)
 brightnessctl
 libnotify
 xdg-desktop-portal

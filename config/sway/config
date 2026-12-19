@@ -78,3 +78,7 @@ for_window [app_id="thunar" title="^File Operation Progress$"] floating enable
 
 # ---- start the session: environment for portals and apps, clipboard history, idle (paused while media plays), shell
 exec duo init
+
+# TV (HDMI): workspace 2 goes to the TV when it is connected
+workspace 1 output eDP-1
+workspace 2 output HDMI-A-1

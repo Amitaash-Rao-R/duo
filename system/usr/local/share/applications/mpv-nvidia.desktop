@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=mpv (NVIDIA)
+Comment=Play on the NVIDIA GPU
+Icon=mpv
+Exec=prime-run mpv --profile=nvidia --player-operation-mode=pseudo-gui -- %U
+MimeType=video/x-matroska;video/mp4;video/webm;video/x-msvideo;
+Terminal=false
