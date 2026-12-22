@@ -63,7 +63,7 @@ Scope {
                 }
 
                 Rectangle {
-                    id: pill
+                    id: pwBox
                     readonly property int n: pw.text.length
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.horizontalCenterOffset: nudge
@@ -74,19 +74,19 @@ Scope {
                     color: Theme.alpha(Theme.bg, 0.78)
                     border.width: 1; border.color: LockState.failed ? Theme.bad : Theme.stroke
                     Behavior on width { Anim { len: 240 } }
-                    Txt { anchors.centerIn: parent; text: LockState.busy ? "Checking" : "Enter password"; color: Theme.dim; opacity: pill.n === 0 ? 1 : 0; font.pixelSize: 20; Behavior on opacity { NumberAnimation { duration: Settings.ms(120) } } }
+                    Txt { anchors.centerIn: parent; text: LockState.busy ? "Checking" : "Enter password"; color: Theme.dim; opacity: pwBox.n === 0 ? 1 : 0; font.pixelSize: 20; Behavior on opacity { NumberAnimation { duration: Settings.ms(120) } } }
                     Row {
                         id: dots
                         anchors.centerIn: parent; spacing: 9
                         Repeater {
-                            model: Math.min(pill.n, 24)
+                            model: Math.min(pwBox.n, 24)
                             Rectangle { width: 10; height: 10; radius: 5; color: Theme.text; scale: 0; Component.onCompleted: scale = 1; Behavior on scale { NumberAnimation { duration: Settings.ms(180); easing.type: Easing.OutBack } } }
                         }
                     }
                     SequentialAnimation {
                         id: shakeA
-                        NumberAnimation { target: pill; property: "nudge"; to: 14; duration: 55 } NumberAnimation { target: pill; property: "nudge"; to: -11; duration: 75 }
-                        NumberAnimation { target: pill; property: "nudge"; to: 7; duration: 65 } NumberAnimation { target: pill; property: "nudge"; to: 0; duration: 65 }
+                        NumberAnimation { target: pwBox; property: "nudge"; to: 14; duration: 55 } NumberAnimation { target: pwBox; property: "nudge"; to: -11; duration: 75 }
+                        NumberAnimation { target: pwBox; property: "nudge"; to: 7; duration: 65 } NumberAnimation { target: pwBox; property: "nudge"; to: 0; duration: 65 }
                     }
                     Connections { target: LockState; function onShake() { shakeA.restart() } }
                 }
