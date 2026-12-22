@@ -5,6 +5,7 @@ swayidle
 swaylock            # fallback lock screen if the shell is not running
 wl-clipboard
 grim
+slurp               # choosing which monitor to share in a call
 hyprpicker
 xdg-desktop-portal-wlr
 # --- X11 session
@@ -58,7 +59,9 @@ mesa-utils          # glxinfo, used by tools/verify.sh
 thunar
 thunar-volman
 tumbler
+ffmpegthumbnailer   # video previews in Thunar
 gvfs
+gvfs-mtp            # Android phones in Thunar
 udisks2             # opens USB sticks when plugged in (duo-usb)
 file-roller
 firefox
@@ -66,6 +69,7 @@ firefox
 loupe               # photos
 papers              # PDF, comics, DjVu
 amberol             # music
+gst-libav           # M4A/AAC and other formats for Amberol
 gnome-text-editor   # text and code
 libreoffice-still   # Word, Excel, PowerPoint (the stable branch; skipped if libreoffice-fresh is installed)
 pavucontrol

@@ -8,6 +8,12 @@ you how to undo. Even so, back up your own data before you run it.
 - Arch Linux or EndeavourOS. A fresh "No Desktop" EndeavourOS install works.
 - An Intel GPU. An NVIDIA GPU is optional; I install its driver if one is found.
 - An internet connection.
+- The `multilib` repository, because some graphics and gaming packages come from it. To turn it on:
+  ```bash
+  sudo sed -i '/^#\[multilib\]/,/^#Include/ s/^#//' /etc/pacman.conf
+  sudo pacman -Syu
+  ```
+  If it's off, the installer stops before changing anything.
 
 ## Steps
 
@@ -24,6 +30,30 @@ I run it from a text console, because it replaces the login screen.
 5. Preview: `sudo ./install.sh --dry-run`
 6. Install: `sudo ./install.sh`
 7. Restart: `sudo reboot`
+
+## What gets installed
+
+| For | App |
+|---|---|
+| Web | Firefox |
+| Files | Thunar |
+| Terminal | Alacritty |
+| Photos | Loupe |
+| PDFs and comics | Papers |
+| Video | mpv |
+| Music | Amberol |
+| Text and code | GNOME Text Editor |
+| Office documents | LibreOffice (stable branch) |
+| Archives | File Roller |
+| Sound settings | pavucontrol |
+| Minecraft | Prism Launcher, with GameMode |
+
+It also installs what the desktop needs to run: both window managers, the shell, sound, Bluetooth, networking, graphics drivers,
+fonts, themes and small tools for screenshots, the clipboard and brightness. SwayFX and i3lock-color come from the AUR.
+
+I don't install Steam, Docker, virtual machines, OBS or password managers. The docs mention them only to say how they work with duo.
+
+The exact lists are in [`packages/repo.txt`](../packages/repo.txt) and [`packages/aur.txt`](../packages/aur.txt).
 
 ## What it does
 

@@ -36,6 +36,8 @@ I built duo for my own laptop, an HP Victus 15 (i7-12650H, RTX 3050, 16 GB, 1080
 it so others can read it, borrow from it or adapt it. It isn't a general-purpose distribution:
 
 - It takes over the login screen, boot menu, firewall and the settings of the apps it themes.
+- It installs the apps I use every day, such as Firefox, Thunar, LibreOffice, mpv and Prism Launcher. The
+  [install guide](docs/install.md#what-gets-installed) lists them.
 - It offers to remove other desktops and XWayland. It shows the list and waits for a yes.
 - Some parts assume my hardware: the GPU addresses, the HP fan switch and the font sizes.
 
