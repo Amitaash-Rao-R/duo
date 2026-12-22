@@ -9,7 +9,6 @@ import qs.core
 Singleton {
     id: root
     property bool awake: false
-    property string why: ""
 
     function toggle() { awake = !awake; flip.running = true }
     function refresh() { status.running = true }

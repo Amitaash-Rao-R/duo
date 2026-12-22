@@ -2,6 +2,10 @@
 
 I list what changed for the person using duo. The commit history has the details.
 
+## Unreleased
+
+- Removed unused code and icons, and tidied comments and formatting. Nothing looks or behaves differently.
+
 ## 1.0.0 (2026-12-23)
 
 ### Added

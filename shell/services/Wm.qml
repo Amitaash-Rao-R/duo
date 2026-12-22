@@ -39,11 +39,6 @@ Singleton {
         return windows.filter(w => w.ws === o.ws);
     }
     function isFullscreen(name: string): bool { return windowsOn(name).some(w => w.fullscreen) }
-    function layoutOn(name: string): string {
-        const o = monitor(name);
-        return o ? (layouts[o.ws] ?? "") : "";
-    }
-    property var layouts: ({})
 
     function dispatch(cmd: string) { Quickshell.execDetached([msg, cmd]) }
     function focus(id: real) { dispatch("[con_id=" + id + "] focus") }
@@ -58,7 +53,7 @@ Singleton {
         const f = ws.find(w => w.focused);
         if (f) root.focusedMonitor = f.output;
 
-        const wins = [], outs = [], lay = {};
+        const wins = [], outs = [];
         const leaf = n => (n.nodes || []).length === 0 && (n.floating_nodes || []).length === 0 && (n.pid > 0 || n.window > 0 || !!n.app_id);
         function walk(n, out, wsName, floating) {
             if (n.type === "output" && n.name !== "__i3") {
@@ -69,7 +64,6 @@ Singleton {
             if (n.type === "workspace") {
                 if (n.name === "__i3_scratch") return;
                 wsName = n.name;
-                lay[n.name] = n.layout;
             }
             if (wsName && (n.type === "con" || n.type === "floating_con")) {
                 if (leaf(n)) {
@@ -83,11 +77,10 @@ Singleton {
         }
         walk(tree, "", "", false);
         root.outputs = outs;
-        root.layouts = lay;
         root.windows = wins;
     }
 
-    // re-read on every event; the event body itself is not needed
+    // re-read on every event; only title changes are told apart, to read less often
     Process {
         id: events
         running: true

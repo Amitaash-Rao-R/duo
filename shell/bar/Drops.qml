@@ -23,7 +23,6 @@ FocusScope {
         : !open && !full && Notifs.current && focusedHere ? "toast" : ""
     readonly property bool typing: view === "auth" || open
     readonly property bool busy: typing || view !== "" || center.height > 0.5 || right.height > 0.5
-    readonly property alias centerBlob: center
     readonly property alias rightBlob: right
 
     focus: true

@@ -21,7 +21,6 @@ Singleton {
     }
     // the shell command that puts stdin on the clipboard, for pipelines
     readonly property string copyCmd: wayland ? "wl-copy" : "xclip -selection clipboard -i"
-    readonly property string copyImageCmd: wayland ? "wl-copy -t image/png" : "xclip -selection clipboard -t image/png -i"
     function notify(title: string, body: var, app: var, critical: var) {
         Quickshell.execDetached(["notify-send", "-a", app || "osd-info"].concat(critical ? ["-u", "critical"] : [], ["--", title, body || ""]));
     }

@@ -12,7 +12,7 @@ FocusScope {
     signal accepted()
     implicitHeight: 52
     Rectangle { anchors.fill: parent; radius: 16; color: Theme.fill1 }
-    Icon { id: ic; visible: root.icon !== ""; x: 16; height: parent.height; text: root.icon; size: 20; color: Theme.dim }
+    Icon { visible: root.icon !== ""; x: 16; height: parent.height; text: root.icon; size: 20; color: Theme.dim }
     TextInput {
         id: t
         focus: true

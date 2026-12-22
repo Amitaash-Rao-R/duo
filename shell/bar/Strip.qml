@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
 import qs.core
-import qs.services
 
 // The bar itself: solid, full width, curving into the screen at both ends. Same in both sessions.
 Item {

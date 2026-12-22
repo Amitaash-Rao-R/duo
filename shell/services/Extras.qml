@@ -2,7 +2,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import qs.core
 
 // Small states shown in the control center. Read only while it is open, so nothing polls at idle.
 Singleton {

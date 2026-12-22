@@ -10,7 +10,6 @@ Rectangle {
     property bool enabledHit: true
     readonly property bool hovered: m.containsMouse
     property alias buttons: m.acceptedButtons
-    property alias cursor: m.cursorShape
     signal clicked(var mouse)
     signal wheel(var ev)
     radius: 12

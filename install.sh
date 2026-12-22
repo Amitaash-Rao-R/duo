@@ -287,7 +287,7 @@ esp_automount() {
     done
 }
 # No graphics driver in the initramfs. The start waits there until each one is ready: NVIDIA took about 1.6 s, and Intel takes
-# over 5 s on this laptop (it waits for a second built-in screen that does not exist). Loaded from disk instead, they get
+# over 5 s on an HP Victus 15 (it waits for a second built-in screen that does not exist). Loaded from disk instead, they get
 # ready while the rest starts; the firmware's own screen mode shows the console meanwhile, and duo-greeter waits for Intel.
 # EndeavourOS writes force_drivers+=" i915 " and " nvidia ... ", and dracut lets that win over omit_drivers in
 # 90-duo.conf, so the names are taken out of those lines.
@@ -395,9 +395,9 @@ install_all() {
         [ -f "$ROOT/usr/local/bin/duo-session" ] || die "duo is not installed yet. Run a full install first: sudo $0"
         for p in $(pkgs aur.txt); do installed "$p" || die "$p is missing. Run a full install: sudo $0"; done
     else
-    while read -r p; do pacman -Si "$p" >/dev/null 2>&1 || installed "$p" || missing+=("$p"); done < <(pkgs repo.txt)
-    [ ${#missing[@]} -eq 0 ] || die "Not in your repositories: ${missing[*]}. Is [multilib] enabled? Then run: sudo pacman -Sy  and try again."
-    ok "all packages exist in your repositories"
+        while read -r p; do pacman -Si "$p" >/dev/null 2>&1 || installed "$p" || missing+=("$p"); done < <(pkgs repo.txt)
+        [ ${#missing[@]} -eq 0 ] || die "Not in your repositories: ${missing[*]}. Is [multilib] enabled? Then run: sudo pacman -Sy  and try again."
+        ok "all packages exist in your repositories"
     fi
     if [ -z "$ROOT" ] && [ "$DRY" = 0 ] && [ "$QUICK" = 0 ]; then
         if systemctl is-active -q display-manager.service; then
@@ -443,30 +443,30 @@ install_all() {
     # ---------------------------------------------------------- 3. packages
     step "3/9  Packages (system update + what both sessions need)"
     if [ "$QUICK" = 1 ]; then quick_packages; else
-    # keep the next initramfs build lean before pacman may rebuild it
-    [ -f "$ROOT/etc/eos-dracut.conf" ] && set_kv "$ROOT/etc/eos-dracut.conf" NO_DRACUT_FALLBACK '"true"'
-    [ -f "$ROOT/etc/kernel-install-for-dracut.conf" ] && set_kv "$ROOT/etc/kernel-install-for-dracut.conf" NO_DRACUT_FALLBACK '"true"'
-    local want=() new=()
-    mapfile -t want < <(pkgs repo.txt)
-    # swayfx replaces sway: asking pacman for sway again would be a conflict and stop a second run
-    if pacman -Qq swayfx >/dev/null 2>&1; then for p in "${!want[@]}"; do [ "${want[$p]}" = sway ] && unset "want[$p]"; done; fi
-    if pacman -Qq libreoffice-fresh >/dev/null 2>&1; then for p in "${!want[@]}"; do [ "${want[$p]}" = libreoffice-still ] && unset "want[$p]"; done; fi
-    if [ "$NVIDIA" = 1 ]; then
-        want+=(nvidia-utils lib32-nvidia-utils nvidia-prime)
-        if installed nvidia-open || installed nvidia-open-dkms || installed nvidia || installed nvidia-dkms; then :
-        elif [ "$(pacman -Qq linux linux-lts linux-zen linux-hardened 2>/dev/null | wc -l)" = 1 ] && installed linux; then want+=(nvidia-open)
-        else want+=(nvidia-open-dkms); for p in linux linux-lts linux-zen linux-hardened; do installed "$p" && want+=("$p-headers"); done; fi
-    fi
-    for p in "${want[@]}"; do installed "$p" || new+=("$p"); done
-    [ ${#new[@]} -gt 0 ] && note "new: ${new[*]}"
-    [ ${#new[@]} -gt 0 ] && manifest "pkg-installed ${new[*]}"
-    # a full -Syu: installing after only -Sy would be a partial upgrade, which Arch does not support
-    run_shown pacman -Syu --needed --noconfirm "${want[@]}"
-    ok "repository packages ready"
-    for p in $(pkgs aur.txt); do
-        installed "$p" || aur_build "$p"
-    done
-    ok "AUR packages ready"
+        # keep the next initramfs build lean before pacman may rebuild it
+        [ -f "$ROOT/etc/eos-dracut.conf" ] && set_kv "$ROOT/etc/eos-dracut.conf" NO_DRACUT_FALLBACK '"true"'
+        [ -f "$ROOT/etc/kernel-install-for-dracut.conf" ] && set_kv "$ROOT/etc/kernel-install-for-dracut.conf" NO_DRACUT_FALLBACK '"true"'
+        local want=() new=()
+        mapfile -t want < <(pkgs repo.txt)
+        # swayfx replaces sway: asking pacman for sway again would be a conflict and stop a second run
+        if pacman -Qq swayfx >/dev/null 2>&1; then for p in "${!want[@]}"; do [ "${want[$p]}" = sway ] && unset "want[$p]"; done; fi
+        if pacman -Qq libreoffice-fresh >/dev/null 2>&1; then for p in "${!want[@]}"; do [ "${want[$p]}" = libreoffice-still ] && unset "want[$p]"; done; fi
+        if [ "$NVIDIA" = 1 ]; then
+            want+=(nvidia-utils lib32-nvidia-utils nvidia-prime)
+            if installed nvidia-open || installed nvidia-open-dkms || installed nvidia || installed nvidia-dkms; then :
+            elif [ "$(pacman -Qq linux linux-lts linux-zen linux-hardened 2>/dev/null | wc -l)" = 1 ] && installed linux; then want+=(nvidia-open)
+            else want+=(nvidia-open-dkms); for p in linux linux-lts linux-zen linux-hardened; do installed "$p" && want+=("$p-headers"); done; fi
+        fi
+        for p in "${want[@]}"; do installed "$p" || new+=("$p"); done
+        [ ${#new[@]} -gt 0 ] && note "new: ${new[*]}"
+        [ ${#new[@]} -gt 0 ] && manifest "pkg-installed ${new[*]}"
+        # a full -Syu: installing after only -Sy would be a partial upgrade, which Arch does not support
+        run_shown pacman -Syu --needed --noconfirm "${want[@]}"
+        ok "repository packages ready"
+        for p in $(pkgs aur.txt); do
+            installed "$p" || aur_build "$p"
+        done
+        ok "AUR packages ready"
     fi
 
     # ---------------------------------------------------------- 4. system files
@@ -516,48 +516,48 @@ EOF
     ok "installed (shell in /usr/local/share/duo/shell, commands duo / duo-session / duo-greeter)"
 
     if [ "$QUICK" = 0 ]; then
-    # ---------------------------------------------------------- 5. boot
-    step "5/9  Boot: boot menu, kernel options, initramfs, mounts, journal"
-    # no fallback initramfs (both EndeavourOS initramfs tools read this switch)
-    [ -f "$ROOT/etc/eos-dracut.conf" ] && set_kv "$ROOT/etc/eos-dracut.conf" NO_DRACUT_FALLBACK '"true"'
-    [ -f "$ROOT/etc/kernel-install-for-dracut.conf" ] && set_kv "$ROOT/etc/kernel-install-for-dracut.conf" NO_DRACUT_FALLBACK '"true"'
-    # console: Terminus 22 px bold (readable at 141 PPI), palette colors
-    set_kv "$ROOT/etc/vconsole.conf" FONT ter-v22b
-    dracut_without_gpu
-    esp_automount
-    [ -z "$ROOT" ] && run journalctl --vacuum-size=100M
-    case "$BOOT" in
-        grub) boot_grub ;;
-        sdboot) boot_sdboot ;;
-    esac
+        # ---------------------------------------------------------- 5. boot
+        step "5/9  Boot: boot menu, kernel options, initramfs, mounts, journal"
+        # no fallback initramfs (both EndeavourOS initramfs tools read this switch)
+        [ -f "$ROOT/etc/eos-dracut.conf" ] && set_kv "$ROOT/etc/eos-dracut.conf" NO_DRACUT_FALLBACK '"true"'
+        [ -f "$ROOT/etc/kernel-install-for-dracut.conf" ] && set_kv "$ROOT/etc/kernel-install-for-dracut.conf" NO_DRACUT_FALLBACK '"true"'
+        # console: Terminus 22 px bold (readable at 141 PPI), palette colors
+        set_kv "$ROOT/etc/vconsole.conf" FONT ter-v22b
+        dracut_without_gpu
+        esp_automount
+        [ -z "$ROOT" ] && run journalctl --vacuum-size=100M
+        case "$BOOT" in
+            grub) boot_grub ;;
+            sdboot) boot_sdboot ;;
+        esac
 
-    # ---------------------------------------------------------- 6. services
-    step "6/9  Services (login manager, firewall, power, on-demand docker/libvirt/WARP)"
-    if [ -z "$ROOT" ]; then
-        svc disable sddm.service
-        svc enable greetd.service
-        svc disable firewalld.service
-        if [ "$DRY" = 0 ] && systemctl is-active -q firewalld.service; then run systemctl stop firewalld.service; fi
-        svc enable nftables.service
-        [ "$DRY" = 0 ] && { run systemctl restart nftables.service || die "nftables rules failed to load (see log)"; }
-        # start only when used: docker on its socket, libvirt on its sockets, WARP from the control center
-        svc disable docker.service
-        svc enable docker.socket
-        svc disable containerd.service
-        svc disable libvirtd.service
-        svc enable libvirtd.socket
-        svc disable warp-svc.service
-        svc enable NetworkManager.service
-        svc enable bluetooth.service
-        svc enable duo-power.service
-        run systemctl reenable duo-power.service     # its [Install] target changed: drop the old link
-        svc enable duo-vtrgb.service
-        svc enable power-profiles-daemon.service
-        svc enable upower.service
-        # text logins stay available on tty2-6
-        systemctl is-enabled -q getty@.service 2>/dev/null || svc enable getty@.service
-        ok "services set"
-    fi
+        # ---------------------------------------------------------- 6. services
+        step "6/9  Services (login manager, firewall, power, on-demand docker/libvirt/WARP)"
+        if [ -z "$ROOT" ]; then
+            svc disable sddm.service
+            svc enable greetd.service
+            svc disable firewalld.service
+            if [ "$DRY" = 0 ] && systemctl is-active -q firewalld.service; then run systemctl stop firewalld.service; fi
+            svc enable nftables.service
+            [ "$DRY" = 0 ] && { run systemctl restart nftables.service || die "nftables rules failed to load (see log)"; }
+            # start only when used: docker on its socket, libvirt on its sockets, WARP from the control center
+            svc disable docker.service
+            svc enable docker.socket
+            svc disable containerd.service
+            svc disable libvirtd.service
+            svc enable libvirtd.socket
+            svc disable warp-svc.service
+            svc enable NetworkManager.service
+            svc enable bluetooth.service
+            svc enable duo-power.service
+            run systemctl reenable duo-power.service     # its [Install] target changed: drop the old link
+            svc enable duo-vtrgb.service
+            svc enable power-profiles-daemon.service
+            svc enable upower.service
+            # text logins stay available on tty2-6
+            systemctl is-enabled -q getty@.service 2>/dev/null || svc enable getty@.service
+            ok "services set"
+        fi
 
     fi
     # ---------------------------------------------------------- 7. your settings
@@ -648,18 +648,18 @@ EOF
     ok "settings in place for $TARGET_USER"
 
     if [ "$QUICK" = 0 ]; then
-    # ---------------------------------------------------------- 8. remove the old sessions
-    step "8/9  Removing the other sessions"
-    local f
-    for f in /usr/share/wayland-sessions/mango-custom.desktop /usr/share/xsessions/awesome-mango.desktop /usr/share/xsessions/xfce-isolated.desktop \
-             /usr/local/bin/startawesome-isolated /usr/local/bin/startxfce4-isolated /etc/sddm.conf.d/10-mango.conf /etc/sddm-weston.ini; do
-        [ -e "$ROOT$f" ] || continue
-        if [ -z "$ROOT" ] && pacman -Qo "$f" >/dev/null 2>&1; then continue; fi
-        move_aside "$ROOT$f"
-    done
-    remove_packages
-    ok "only sway and i3 are left"
-    if [ "$DRY" = 0 ]; then tmp=$(mktemp); echo "$FULL_REV" > "$tmp"; put "$tmp" "$ROOT/var/lib/duo/full-rev"; rm -f "$tmp"; fi
+        # ---------------------------------------------------------- 8. remove the old sessions
+        step "8/9  Removing the other sessions"
+        local f
+        for f in /usr/share/wayland-sessions/mango-custom.desktop /usr/share/xsessions/awesome-mango.desktop /usr/share/xsessions/xfce-isolated.desktop \
+                 /usr/local/bin/startawesome-isolated /usr/local/bin/startxfce4-isolated /etc/sddm.conf.d/10-mango.conf /etc/sddm-weston.ini; do
+            [ -e "$ROOT$f" ] || continue
+            if [ -z "$ROOT" ] && pacman -Qo "$f" >/dev/null 2>&1; then continue; fi
+            move_aside "$ROOT$f"
+        done
+        remove_packages
+        ok "only sway and i3 are left"
+        if [ "$DRY" = 0 ]; then tmp=$(mktemp); echo "$FULL_REV" > "$tmp"; put "$tmp" "$ROOT/var/lib/duo/full-rev"; rm -f "$tmp"; fi
     fi
 
     # ---------------------------------------------------------- 9. check

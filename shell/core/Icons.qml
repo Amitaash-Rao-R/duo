@@ -4,7 +4,6 @@ import Quickshell
 // Material Design glyphs from the Nerd Font (generated).
 Singleton {
     readonly property string lock: "󰌾"  // lock
-    readonly property string unlock: "󰌿"  // lock_open
     readonly property string search: "󰍉"  // magnify
     readonly property string power: "󰐥"  // power
     readonly property string reboot: "󰜉"  // restart
@@ -38,8 +37,6 @@ Singleton {
     readonly property string perf: "󰓅"  // speedometer
     readonly property string balanced: "󰾅"  // speedometer_medium
     readonly property string saver: "󰌪"  // leaf
-    readonly property string palette: "󰏘"  // palette
-    readonly property string font: "󰛖"  // format_font
     readonly property string clipboard: "󰨸"  // clipboard_text_outline
     readonly property string image: "󰥶"  // image_outline
     readonly property string keyboard: "󰥻"  // keyboard_outline
@@ -52,7 +49,6 @@ Singleton {
     readonly property string music: "󰎇"  // music_note
     readonly property string left: "󰅁"  // chevron_left
     readonly property string right: "󰅂"  // chevron_right
-    readonly property string down: "󰅀"  // chevron_down
     readonly property string check: "󰄬"  // check
     readonly property string checkCircle: "󰗠"  // check_circle
     readonly property string close: "󰅖"  // close
@@ -62,9 +58,7 @@ Singleton {
     readonly property string laptop: "󰌢"  // laptop
     readonly property string mouse: "󰍽"  // mouse
     readonly property string gamepad: "󰊗"  // gamepad_variant
-    readonly property string info: "󰋽"  // information_outline
     readonly property string warn: "󰗖"  // alert_circle_outline
-    readonly property string calendar: "󰭦"  // calendar_blank_outline
     readonly property string calc: "󱖦"  // calculator_variant_outline
     readonly property string app: "󰘔"  // application_outline
     readonly property string shield: "󰳌"  // shield_lock_outline
@@ -72,21 +66,13 @@ Singleton {
     readonly property string eye: "󰈈"  // eye
     readonly property string eyeOff: "󰈉"  // eye_off
     readonly property string trash: "󰧧"  // delete_outline
-    readonly property string refresh: "󰑐"  // refresh
-    readonly property string cog: "󰢻"  // cog_outline
     readonly property string tune: "󱕂"  // tune_variant
     readonly property string shot: "󰹑"  // monitor_screenshot
     readonly property string arrowLeft: "󰁍"  // arrow_left
-    readonly property string apps: "󰀻"  // apps
     readonly property string memory: "󰍛"  // memory
     readonly property string chip: "󰘚"  // chip
-    readonly property string temp: "󰔏"  // thermometer
-    readonly property string picker: "󰈊"  // eyedropper
-    readonly property string bolt: "󱐋"  // lightning_bolt
-    readonly property string terminal: "󰆍"  // console
     readonly property string link: "󰌹"  // link_variant
     readonly property string clearAll: "󰎟"  // notification_clear_all
-    readonly property string flash: "󰉁"  // flash
     readonly property var bat: ["󰂎", "󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"]
     readonly property var batCharge: ["󰢟", "󰢜", "󰂆", "󰂇", "󰂈", "󰢝", "󰂉", "󰢞", "󰂊", "󰂋", "󰂅"]
 }

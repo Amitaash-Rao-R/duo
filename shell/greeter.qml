@@ -23,7 +23,6 @@ ShellRoot {
     signal shake()
 
     FileView {
-        id: cfgFile
         path: "/etc/duo/greeter.json"
         blockLoading: true
         onLoaded: {

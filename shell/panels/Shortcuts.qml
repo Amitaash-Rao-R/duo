@@ -27,7 +27,6 @@ Picker {
     row: Component {
         Item {
             Row {
-                id: caps
                 x: 10; anchors.verticalCenter: parent.verticalCenter; spacing: 5; width: 280
                 Repeater {
                     model: entry.keys

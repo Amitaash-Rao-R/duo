@@ -10,7 +10,6 @@ Singleton {
     readonly property UPowerDevice bat: UPower.displayDevice
     readonly property bool hasBattery: !!bat && bat.ready && bat.isLaptopBattery
     readonly property int percent: hasBattery ? Math.round(bat.percentage * (bat.percentage <= 1 ? 100 : 1)) : 0
-    readonly property bool charging: hasBattery && (bat.state === UPowerDeviceState.Charging || bat.state === UPowerDeviceState.FullyCharged || bat.state === UPowerDeviceState.PendingCharge)
     readonly property bool plugged: hasBattery && !UPower.onBattery
     readonly property string icon: {
         const i = Math.max(0, Math.min(10, Math.round(percent / 10)));

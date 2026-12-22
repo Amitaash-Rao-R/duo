@@ -28,7 +28,7 @@ FocusScope {
         spacing: 12
         Row {
             width: parent.width; height: 68; spacing: 16
-            Txt { id: big; height: parent.height; text: Qt.formatDateTime(clock.date, Settings.clockFormat); font.pixelSize: 60; font.weight: Font.Medium; font.features: ({ "tnum": 1 }) }
+            Txt { height: parent.height; text: Qt.formatDateTime(clock.date, Settings.clockFormat); font.pixelSize: 60; font.weight: Font.Medium; font.features: ({ "tnum": 1 }) }
             Column {
                 anchors.verticalCenter: parent.verticalCenter
                 Txt { text: Qt.formatDateTime(clock.date, "dddd"); bold: true }

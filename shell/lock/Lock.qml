@@ -23,7 +23,6 @@ Scope {
                 visible: false
             }
             MultiEffect {
-                id: fx
                 anchors.fill: parent
                 source: wp
                 blurEnabled: true; blurMax: 48; blur: 0.75 * root.t

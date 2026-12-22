@@ -32,26 +32,26 @@ PanelWindow {
 
     // Frosted: bar and panels are drawn solid, then made see-through as one picture, so nothing shows twice where they overlap.
     Item {
-    anchors.fill: parent
-    layer.enabled: Settings.frosted
-    opacity: Settings.frosted ? 0.9 : 1
-    Strip {
-        id: strip
-        mon: win.mon
-        width: parent.width
-        lit: drops.open && UI.onCenter
-        y: win.full ? -height - Settings.gap - 24 : 0
-        Behavior on y { Anim { len: 300 } }
-    }
-    Drops {
-        id: drops
         anchors.fill: parent
-        mon: win.mon
-        full: win.full
-        edgeY: Math.max(0, strip.y + win.barH)
-        clockWidth: strip.clockWidth
-        statusWidth: strip.statusWidth
-        maxHeight: win.modelData.height - win.barH - 40
-    }
+        layer.enabled: Settings.frosted
+        opacity: Settings.frosted ? 0.9 : 1
+        Strip {
+            id: strip
+            mon: win.mon
+            width: parent.width
+            lit: drops.open && UI.onCenter
+            y: win.full ? -height - Settings.gap - 24 : 0
+            Behavior on y { Anim { len: 300 } }
+        }
+        Drops {
+            id: drops
+            anchors.fill: parent
+            mon: win.mon
+            full: win.full
+            edgeY: Math.max(0, strip.y + win.barH)
+            clockWidth: strip.clockWidth
+            statusWidth: strip.statusWidth
+            maxHeight: win.modelData.height - win.barH - 40
+        }
     }
 }
