@@ -5,7 +5,7 @@
 # i3: the X screensaver timer is reset every 20 s while playing.
 if [ -n "${XDG_RUNTIME_DIR:-}" ]; then RUN="$XDG_RUNTIME_DIR/duo"; else RUN="$HOME/.local/state/duo/run"; fi
 mkdir -p "$RUN"
-exec 7>"$RUN/media.lock"; flock -n 7 || exit 0
+exec 7>"$RUN/media.lock"; flock -w 30 7 || exit 0
 
 # true if any playing player shows video. A music page that hides its address (some browsers do) still counts as video.
 video_playing() {
@@ -25,7 +25,7 @@ video_playing() {
 }
 
 on=0
-while sleep 20; do
+while sleep 20 7>&-; do
     if [ -n "${WAYLAND_DISPLAY:-}" ]; then swaymsg -t get_version >/dev/null 2>&1 || exit 0
     else i3-msg -t get_version >/dev/null 2>&1 || exit 0; fi
     playing=0; video_playing && playing=1

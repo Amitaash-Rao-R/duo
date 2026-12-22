@@ -32,6 +32,9 @@ ShellRoot {
             if (i >= 0) shell.pick = i;
         }
     }
+    // your wallpaper and clock format, copied here by "duo look" (this screen cannot read your home folder)
+    FileView { id: look; path: "/var/lib/duo/look/clock"; blockLoading: true; printErrors: false }
+    readonly property string clockFormat: look.text().trim() || "HH:mm"
     FileView { id: last; path: "/var/cache/duo-greeter/last-session"; blockLoading: true; printErrors: false }
 
     function submit(pw: string) {
@@ -71,7 +74,8 @@ ShellRoot {
         Image {
             id: wp
             anchors.fill: parent
-            source: "file:///usr/local/share/duo/wallpapers/greeter.png"
+            source: "file:///var/lib/duo/look/wallpaper.png"
+            onStatusChanged: if (status === Image.Error) source = "file:///usr/local/share/duo/wallpapers/greeter.png"
             fillMode: Image.PreserveAspectCrop
             sourceSize: Qt.size(Math.max(1, win.width), Math.max(1, win.height))
             visible: false
@@ -90,15 +94,15 @@ ShellRoot {
 
             Column {
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: parent.height * 0.20 - 18 * (1 - root.t)
+                y: parent.height * 0.22 - 18 * (1 - root.t)
                 opacity: root.t
-                Txt { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDateTime(clock.date, "HH:mm"); font.pixelSize: Math.round(win.height * 0.135); font.weight: Font.DemiBold; font.features: ({ "tnum": 1 }) }
+                Txt { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDateTime(clock.date, shell.clockFormat); font.pixelSize: Math.round(win.height * 0.135); font.weight: Font.DemiBold; font.features: ({ "tnum": 1 }) }
                 Txt { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDateTime(clock.date, "dddd, d MMMM"); font.pixelSize: 26 }
             }
 
             Column {
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: parent.height * 0.56 + 18 * (1 - root.t)
+                y: parent.height * 0.70 - pill.y + 18 * (1 - root.t)      // the password box sits exactly where the lock screen has it
                 opacity: root.t
                 spacing: 18
 

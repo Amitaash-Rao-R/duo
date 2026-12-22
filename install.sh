@@ -2,6 +2,7 @@
 # duo installer — two clean sessions (sway on Wayland, i3 on X11) sharing one Quickshell shell and one theme.
 #
 #   sudo ./install.sh                  install or update (safe to run again: unchanged things are skipped)
+#   sudo ./install.sh --quick          only what changed in duo itself: no system update, no boot changes, no reboot ("duo update")
 #   sudo ./install.sh --dry-run        print every step, change nothing
 #   sudo ./install.sh --rollback       undo the most recent install, from its backup
 #   sudo ./install.sh --rollback STAMP undo a specific install (see /var/backups/duo/)
@@ -20,16 +21,18 @@ ROOT=${DUO_TEST_ROOT:-}                       # tests only: run against a fake r
 STAMP=$(date +%Y%m%d-%H%M%S)
 BKROOT="$ROOT/var/backups/duo"
 LOGDIR="$ROOT/var/log/duo"
-DRY=0; RESET=0; MODE=install; TARGET_USER=""; WANT_STAMP=""
+DRY=0; RESET=0; QUICK=0; NEED_FULL=""; MODE=install; TARGET_USER=""; WANT_STAMP=""
 STEP="start"
+FULL_REV=1        # raise this when the boot, service or removal steps change: --quick then asks for a full install
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY=1 ;;
         --reset-config) RESET=1 ;;
+        --quick) QUICK=1 ;;
         --rollback) MODE=rollback; if [ -n "${2:-}" ] && [ "${2#--}" = "$2" ]; then WANT_STAMP=$2; shift; fi ;;
         --user) TARGET_USER=${2:?--user needs a name}; shift ;;
-        -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
     esac
     shift
@@ -117,6 +120,7 @@ put() {
     save "$dst"
     run install -m "$mode" -o "${owner%%:*}" -g "${owner##*:}" "$src" "$dst"
     log "  put $dst"
+    case "${dst#"$ROOT"}" in /etc/dracut*|/etc/modprobe.d/*|/etc/systemd/*|/etc/nftables.conf|/etc/X11/*) NEED_FULL="$NEED_FULL ${dst#"$ROOT"}" ;; esac
     CHANGED=$((CHANGED + 1))
 }
 # copy a whole folder (files only), with put()
@@ -387,10 +391,15 @@ install_all() {
     [ -d "$REPO/shell" ] && [ -f "$REPO/packages/repo.txt" ] || die "Run this from the duo repo folder (shell/ or packages/ missing)."
     command -v pacman >/dev/null || die "pacman not found."
     local missing=() p
+    if [ "$QUICK" = 1 ]; then
+        [ -f "$ROOT/usr/local/bin/duo-session" ] || die "duo is not installed yet. Run a full install first: sudo $0"
+        for p in $(pkgs aur.txt); do installed "$p" || die "$p is missing. Run a full install: sudo $0"; done
+    else
     while read -r p; do pacman -Si "$p" >/dev/null 2>&1 || installed "$p" || missing+=("$p"); done < <(pkgs repo.txt)
     [ ${#missing[@]} -eq 0 ] || die "Not in your repositories: ${missing[*]}. Is [multilib] enabled? Then run: sudo pacman -Sy  and try again."
     ok "all packages exist in your repositories"
-    if [ -z "$ROOT" ] && [ "$DRY" = 0 ]; then
+    fi
+    if [ -z "$ROOT" ] && [ "$DRY" = 0 ] && [ "$QUICK" = 0 ]; then
         if systemctl is-active -q display-manager.service; then
             warn "A display manager is still running. Best: switch to a text console (Ctrl+Alt+F3), run: sudo systemctl stop display-manager, then run this again."
             ask "Continue anyway?" || die "Stopped as asked. Nothing was changed."
@@ -398,8 +407,8 @@ install_all() {
         ping -c1 -W3 archlinux.org >/dev/null 2>&1 || warn "No network? Packages may fail to download. Connect with: nmtui"
     fi
     ok "user $TARGET_USER, home $UHOME"
-    detect_boot
-    ok "boot loader: $([ "$BOOT" = grub ] && echo GRUB || echo systemd-boot)${ESP:+, ESP at $ESP}"
+    [ "$QUICK" = 1 ] || detect_boot
+    [ "$QUICK" = 1 ] || ok "boot loader: $([ "$BOOT" = grub ] && echo GRUB || echo systemd-boot)${ESP:+, ESP at $ESP}"
     NVIDIA=0
     for p in "$ROOT"/sys/bus/pci/devices/*; do
         [ "$(cat "$p/vendor" 2>/dev/null)" = 0x10de ] && case "$(cat "$p/class" 2>/dev/null)" in 0x03*) NVIDIA=1 ;; esac
@@ -424,7 +433,8 @@ install_all() {
         manifest "user $TARGET_USER"
     fi
     ok "saved to /var/backups/duo/$STAMP/state"
-    if [ -z "$ROOT" ] && command -v timeshift >/dev/null && timeshift --list >/dev/null 2>&1; then
+    if [ "$QUICK" = 1 ]; then :
+    elif [ -z "$ROOT" ] && command -v timeshift >/dev/null && timeshift --list >/dev/null 2>&1; then
         run timeshift --create --comments "before duo $STAMP" --tags O && ok "Timeshift snapshot made (full system restore point)" || warn "Timeshift snapshot failed; continuing with file backups only"
     else
         note "Timeshift is not set up: relying on the file backups (rollback restores them)"
@@ -432,6 +442,7 @@ install_all() {
 
     # ---------------------------------------------------------- 3. packages
     step "3/9  Packages (system update + what both sessions need)"
+    if [ "$QUICK" = 1 ]; then quick_packages; else
     # keep the next initramfs build lean before pacman may rebuild it
     [ -f "$ROOT/etc/eos-dracut.conf" ] && set_kv "$ROOT/etc/eos-dracut.conf" NO_DRACUT_FALLBACK '"true"'
     [ -f "$ROOT/etc/kernel-install-for-dracut.conf" ] && set_kv "$ROOT/etc/kernel-install-for-dracut.conf" NO_DRACUT_FALLBACK '"true"'
@@ -455,10 +466,13 @@ install_all() {
         installed "$p" || aur_build "$p"
     done
     ok "AUR packages ready"
+    fi
 
     # ---------------------------------------------------------- 4. system files
     step "4/9  System files (login screen, shell, power, GPU, firewall, console)"
+    local before=$CHANGED
     put_tree "$REPO/system/etc" "$ROOT/etc"
+    local sys_changed=$((CHANGED - before))
     put_tree "$REPO/system/usr" "$ROOT/usr"
     put_tree "$REPO/shell" "$ROOT/usr/local/share/duo/shell"
     prune_tree "$REPO/shell" "$ROOT/usr/local/share/duo/shell"
@@ -484,7 +498,14 @@ install_all() {
 }
 EOF
     put "$gj" "$ROOT/etc/duo/greeter.json"; rm -f "$gj"
-    if [ -z "$ROOT" ]; then
+    # your wallpaper and clock format for the login screen are written here by "duo look"; other accounts can read it
+    if [ ! -d "$ROOT/var/lib/duo/look" ]; then
+        run install -d "$ROOT/var/lib/duo"
+        run install -d -m 755 -o "$TARGET_USER" -g "$UGRP" "$ROOT/var/lib/duo/look"
+        manifest "new /var/lib/duo/look"
+    fi
+    local rp; rp=$(mktemp); echo "$REPO" > "$rp"; put "$rp" "$ROOT/var/lib/duo/repo"; rm -f "$rp"      # "duo update" looks here
+    if [ -z "$ROOT" ] && { [ "$QUICK" = 0 ] || [ "$sys_changed" -gt 0 ]; }; then
         run systemd-tmpfiles --create /etc/tmpfiles.d/duo.conf
         run systemctl daemon-reload
         run udevadm control --reload
@@ -493,6 +514,7 @@ EOF
     fi
     ok "installed (shell in /usr/local/share/duo/shell, commands duo / duo-session / duo-greeter)"
 
+    if [ "$QUICK" = 0 ]; then
     # ---------------------------------------------------------- 5. boot
     step "5/9  Boot: boot menu, kernel options, initramfs, mounts, journal"
     # no fallback initramfs (both EndeavourOS initramfs tools read this switch)
@@ -536,6 +558,7 @@ EOF
         ok "services set"
     fi
 
+    fi
     # ---------------------------------------------------------- 7. your settings
     step "7/9  Your settings (both sessions, theme, apps)"
     local C="$UHOME/.config" stage tmp BASE FIRST d
@@ -623,6 +646,7 @@ EOF
     if [ "$DRY" = 0 ]; then tmp=$(mktemp); echo "settings installed once" > "$tmp"; put "$tmp" "$BASE/done"; rm -f "$tmp"; fi
     ok "settings in place for $TARGET_USER"
 
+    if [ "$QUICK" = 0 ]; then
     # ---------------------------------------------------------- 8. remove the old sessions
     step "8/9  Removing the other sessions"
     local f
@@ -634,11 +658,27 @@ EOF
     done
     remove_packages
     ok "only sway and i3 are left"
+    if [ "$DRY" = 0 ]; then tmp=$(mktemp); echo "$FULL_REV" > "$tmp"; put "$tmp" "$ROOT/var/lib/duo/full-rev"; rm -f "$tmp"; fi
+    fi
 
     # ---------------------------------------------------------- 9. check
     step "9/9  Checks"
     verify_install
     finish_install
+}
+
+# --quick: install only packages that are new in the list. No system update, so nothing else changes under a running session.
+quick_packages() {
+    local p new=()
+    for p in $(pkgs repo.txt); do
+        if [ "$p" = sway ] && installed swayfx; then continue; fi
+        installed "$p" || new+=("$p")
+    done
+    [ ${#new[@]} -gt 0 ] || { ok "nothing new to install"; return 0; }
+    note "new: ${new[*]}"
+    manifest "pkg-installed ${new[*]}"
+    run_shown pacman -S --needed --noconfirm "${new[@]}" || die "Could not install ${new[*]}: your package list is probably old. Run the full install once: sudo $0"
+    ok "installed: ${new[*]}"
 }
 
 # remove packages from packages/remove.txt that are installed, and that nothing we keep still needs
@@ -704,6 +744,14 @@ finish_install() {
     [ "$DRY" = 0 ] && cp "$LOG" "$BK/" 2>/dev/null
     printf '\n%sDone.%s %s\n' "$c_grn" "$c_off" "$([ "$DRY" = 1 ] && echo '(dry run: nothing was changed)')"
     [ "$DRY" = 1 ] && { printf '  Run without --dry-run to apply.\n'; return 0; }
+    if [ "$QUICK" = 1 ]; then
+        local rev; rev=$(cat "$ROOT/var/lib/duo/full-rev" 2>/dev/null || echo "$FULL_REV")
+        [ "$rev" = "$FULL_REV" ] || NEED_FULL="$NEED_FULL (new boot or service steps)"
+        printf '  %s file(s) changed.\n' "$CHANGED"
+        [ -z "$NEED_FULL" ] || warn "Part of this update needs a full install and a reboot, when it suits you: sudo $0   ($NEED_FULL )"
+        printf '  Undo:  sudo %s --rollback %s && duo reload\n' "$0" "$STAMP"
+        return 0
+    fi
     cat <<EOF
 
   Next:   sudo reboot

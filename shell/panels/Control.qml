@@ -89,7 +89,7 @@ FocusScope {
                     onClicked: if (a) a.enabled = !a.enabled
                     onOpened: UI.page = "bt"
                 }
-                Tile { icon: Notifs.dnd ? Icons.bellOff : Icons.bell; title: "Silent"; sub: Notifs.dnd ? "Urgent only" : "Off"; active: Notifs.dnd; onClicked: Notifs.dnd = !Notifs.dnd }
+                Tile { icon: Notifs.dnd ? Icons.bellOff : Icons.bell; title: "Do not disturb"; sub: Notifs.dnd ? "Urgent only" : "Off"; active: Notifs.dnd; onClicked: Notifs.dnd = !Notifs.dnd }
                 Tile { icon: Icons.coffee; title: "Stay awake"; sub: Idle.awake ? "No dim or lock" : "Off"; active: Idle.awake; onClicked: Idle.toggle() }
                 Tile { visible: Extras.warp !== "absent"; icon: Icons.shield; title: "WARP"; sub: Extras.warp === "on" ? "Connected" : "Off (service stopped)"; active: Extras.warp === "on"; onClicked: Extras.toggleWarp() }
                 Tile { visible: Extras.gpu !== ""; icon: Icons.chip; title: "NVIDIA"; sub: Extras.gpu === "asleep" ? "Asleep" : "In use"; active: false; enabled: false }

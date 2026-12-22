@@ -13,6 +13,8 @@
 #   duo hdmi on|off|status           external HDMI (wired to the NVIDIA GPU)
 #   duo warp toggle|status           Cloudflare WARP, started only when wanted
 #   duo status                       warp=… gpu=… (for the control center)
+#   duo update [FILE.patch]          get the newest duo (or add a patch) and apply it now, no reboot
+#   duo reload                       restart the bar, panels and helpers, re-read the keys and look
 #   duo ram                          memory "used" now, and the biggest processes
 set -u
 
@@ -55,10 +57,47 @@ init() {
     else
         wallpaper apply
     fi
+    helpers
+}
+helpers() {
     setsid -f "$0" idle daemon >/dev/null 2>&1
     setsid -f duo-media-awake >/dev/null 2>&1
     setsid -f duo-usb >/dev/null 2>&1
+    setsid -f "$0" look >/dev/null 2>&1
     setsid -f "$0" shell >/dev/null 2>&1
+}
+
+# ---------------------------------------------------------------- update without logging out
+reload() {
+    [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] || { echo "No desktop is running here: the changes apply at your next login."; return 0; }
+    local u; u=$(id -u)
+    pkill -u "$u" -f 'bin/duo (shell|idle daemon|idle-sleep)$'
+    pkill -u "$u" -f 'bin/(duo-media-awake|duo-usb)$'
+    pkill -u "$u" -f 'udevadm monitor --udev --property'
+    pkill -u "$u" -x 'swayidle|xss-lock'
+    wayland && swaymsg '[all] inhibit_idle none' >/dev/null 2>&1      # the media helper sets this again by itself
+    sleep 1
+    wm_msg reload >/dev/null 2>&1 || echo "The window manager could not re-read its settings."
+    helpers
+    echo "Applied. Your windows stayed open."
+}
+update() {
+    local repo patch="" msg
+    if [ -n "${1:-}" ]; then patch=$(readlink -f "$1"); [ -f "$patch" ] || { echo "No such file: $1" >&2; return 1; }; fi
+    repo=$(cat /var/lib/duo/repo 2>/dev/null); repo=${repo:-$HOME/duo}
+    cd "$repo" 2>/dev/null && [ -d .git ] || { echo "The duo folder was not found ($repo)." >&2; return 1; }
+    if [ -n "$patch" ]; then
+        [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "$repo has changes that are not committed. Commit them first." >&2; return 1; }
+        git apply --check --index "$patch" || { echo "This patch does not fit your copy (already added, or a different version). Nothing was changed." >&2; return 1; }
+        msg=$(sed -n 's/^Subject: //p;/^diff /q' "$patch" | head -1)
+        git apply --index "$patch" && git commit -qm "${msg:-Apply $(basename "$patch")}" || return 1
+        echo "Added: ${msg:-$(basename "$patch")}"
+    else
+        git pull --ff-only || { echo "Could not get the newest version. Nothing was changed." >&2; return 1; }
+    fi
+    sudo "$repo/install.sh" --quick --user "$(id -un)" || return 1
+    /usr/local/bin/duo reload          # the new version of this command
+    [ -z "$patch" ] || echo "Happy with it? Publish it with:  git -C $repo push"
 }
 
 # ---------------------------------------------------------------- shell supervisor
@@ -92,19 +131,22 @@ shell() {
 }
 
 # ---------------------------------------------------------------- lock
+clock_format() { sed -n 's/.*"clockFormat" *: *"\([^"]*\)".*/\1/p' "$CONF/shell.json" 2>/dev/null | head -1; }
 lock_x11() {
     pgrep -u "$(id -u)" -x i3lock >/dev/null && return 0
     # palette: bg 1c1f22, text dcd7cb, accent 8fb8de, bad ee8f7c
     local img=(); [ -s "$STATE/lock.png" ] && img=(--image="$STATE/lock.png" --fill)
-    i3lock "$@" "${img[@]}" --ignore-empty-password --show-failed-attempts --color=1c1f22 \
+    local tf="%H:%M"; case "$(clock_format)" in *[aA][pP]*) tf="%-I:%M %p" ;; esac
+    # volume, player and brightness keys keep working while locked, like in sway
+    i3lock "$@" "${img[@]}" --pass-media-keys --pass-screen-keys --ignore-empty-password --show-failed-attempts --color=1c1f22 \
         --inside-color=1c1f22cc --ring-color=8fb8deff --line-color=00000000 --separator-color=00000000 \
         --insidever-color=1c1f22cc --ringver-color=8fb8deff --insidewrong-color=1c1f22cc --ringwrong-color=ee8f7cff \
         --keyhl-color=dcd7cbff --bshl-color=ee8f7cff --verif-color=dcd7cbff --wrong-color=ee8f7cff \
         --time-color=dcd7cbff --date-color=a3a9aeff --layout-color=a3a9aeff \
         --time-font="Atkinson Hyperlegible" --date-font="Atkinson Hyperlegible" --verif-font="Atkinson Hyperlegible" --wrong-font="Atkinson Hyperlegible" \
-        --time-size=96 --date-size=26 --verif-size=20 --wrong-size=20 --radius=90 --ring-width=6 \
-        --clock --time-str="%H:%M" --date-str="%A, %-d %B" --verif-text="Checking" --wrong-text="Wrong password" --noinput-text="" \
-        --indicator --time-pos="ix:iy-260" --date-pos="tx:ty+50" 2>/dev/null \
+        --time-size=146 --date-size=26 --verif-size=20 --wrong-size=20 --radius=90 --ring-width=6 \
+        --clock --time-str="$tf" --date-str="%A, %-d %B" --verif-text="Checking" --wrong-text="Wrong password" --noinput-text="" \
+        --indicator --ind-pos="x+w/2:y+h*0.73" --time-pos="x+w/2:y+h*0.34" --date-pos="tx:ty+50" 2>/dev/null \
     || i3lock "$@" --color=1c1f22                               # plain i3lock options only, if the themed call fails
 }
 lock() {
@@ -162,6 +204,7 @@ wallpaper() {
             [ -f "${2:-}" ] || { echo "duo wallpaper set FILE" >&2; return 1; }
             mkdir -p "$CONF"; ln -sfn "$(readlink -f "$2")" "$CONF/wallpaper"
             wallpaper apply
+            setsid -f "$0" look >/dev/null 2>&1
             call refresh >/dev/null ;;
         apply)
             # sway: the shell draws it. i3: xwallpaper sets the root window (picom shows it).
@@ -172,6 +215,18 @@ wallpaper() {
             ( command -v magick >/dev/null && magick "$CONF/wallpaper" -resize 1920x1080^ -gravity center -extent 1920x1080 -blur 0x18 -fill '#1c1f22' -colorize 45% "$STATE/lock.png" 2>/dev/null \
               || cp -f "$(readlink -f "$CONF/wallpaper")" "$STATE/lock.png" ) & ;;
     esac
+}
+
+# The login screen cannot read your home folder: give it a screen-sized copy of your wallpaper, and your clock format.
+look() {
+    local dir=/var/lib/duo/look src new
+    [ -w "$dir" ] || return 0
+    clock_format > "$dir/clock"
+    src=$(readlink -f "$CONF/wallpaper" 2>/dev/null) && [ -f "$src" ] || return 0
+    new="$src $(stat -c '%Y %s' "$src")"
+    [ -s "$dir/wallpaper.png" ] && [ "$(cat "$STATE/look" 2>/dev/null)" = "$new" ] && return 0
+    magick "${src}[0]" -auto-orient -resize 1920x1080^ -gravity center -extent 1920x1080 -strip "png:$dir/.new" 2>/dev/null || { rm -f "$dir/.new"; return 0; }
+    chmod 644 "$dir/.new" && mv -f "$dir/.new" "$dir/wallpaper.png" && printf '%s' "$new" > "$STATE/look"
 }
 
 # ---------------------------------------------------------------- idle: dim, lock, screen off, sleep on battery, lock before sleep
@@ -195,13 +250,13 @@ idle_daemon() {
         t0=$(date +%s)
         if wayland && [ -e "$RUN/awake" ]; then
             # stay awake: no dimming and no idle lock, but sleep (closing the lid) still locks first
-            swayidle -w before-sleep "$0 lock" 9>&-
+            swayidle -w before-sleep "$0 lock" lock "$0 lock" 9>&-
         elif wayland; then
             swayidle -w \
                 timeout 290 "$0 dim" resume "$0 undim" \
                 timeout 300 "$0 lock" \
                 timeout 330 "swaymsg 'output * power off'; : > '$RUN/screen-off'" resume "rm -f '$RUN/screen-off'; swaymsg 'output * power on'" \
-                before-sleep "$0 lock" \
+                before-sleep "$0 lock" lock "$0 lock" \
                 after-resume "swaymsg 'output * power on'" 9>&-
             rm -f "$RUN/screen-off"
         else
@@ -239,9 +294,9 @@ screen_off() { if wayland; then [ -e "$RUN/screen-off" ]; else xset q 2>/dev/nul
 # Sleep after "sleepOnBatteryMin" idle minutes (shell.json; 0 = never), only on battery and never while something plays.
 # The screen goes off after 5.5 minutes, so the rest of the time is counted from there, once a minute.
 idle_sleep() {
-    exec 6>"$RUN/idle-sleep.lock"; flock -n 6 || exit 0
+    exec 6>"$RUN/idle-sleep.lock"; flock -w 70 6 || exit 0
     local min off=0
-    while sleep 60; do
+    while sleep 60 6>&-; do
         wm_msg -t get_version >/dev/null 2>&1 || exit 0
         min=$(sed -n 's/.*"sleepOnBatteryMin"[^0-9]*\([0-9][0-9]*\).*/\1/p' "$CONF/shell.json" 2>/dev/null | head -1); min=${min:-15}
         if [ "$min" = 0 ] || [ -e "$RUN/awake" ] || ! screen_off; then off=0; continue; fi
@@ -342,8 +397,11 @@ case "${1:-}" in
     dismiss-all) call dismissAll ;;
     wallpaper) shift; wallpaper "$@" ;;
     idle) idle "${2:-status}" ;;
+    look) look ;;
     idle-sleep) idle_sleep ;;
     suspend) suspend ;;
+    reload) reload ;;
+    update) update "${2:-}" ;;
     leds) call leds >/dev/null ;;
     dim) dim ;;
     undim) undim ;;
@@ -354,5 +412,5 @@ case "${1:-}" in
     status) echo "warp=$(warp status)"; echo "gpu=$(gpu_state)" ;;
     vol-up|vol-down|vol-mute|mic-mute|bri-up|bri-down) media "$1" ;;
     ram) ram ;;
-    *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

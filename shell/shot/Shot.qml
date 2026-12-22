@@ -50,11 +50,11 @@ Scope {
                 if (wd < 1 || ht < 1) { root.stop(); return }
                 const k = shot.sourceSize.width / w.width || 1;
                 crop.x = 0; crop.width = wd; crop.height = ht; inCrop.x = -x; inCrop.y = -y;
-                const out = Sys.home + "/Pictures/Screenshots/" + Qt.formatDateTime(new Date(), "yyyy-MM-dd_HH-mm-ss") + ".png";
+                const out = Qt.formatDateTime(new Date(), "yyyy-MM-dd_HH-mm-ss") + ".png";
                 const ok = crop.grabToImage(res => {
                     const tmp = Sys.run + "/shot.png", good = res.saveToFile(tmp);
                     root.stop();
-                    if (good) Sys.sh('mkdir -p "${2%/*}" && mv "$1" "$2" && wl-copy -t image/png < "$2"; notify-send -a Screenshot -i "$2" -- "Screenshot saved" "Copied to the clipboard"', [tmp, out]);
+                    if (good) Sys.sh('d=$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots; f="$d/$2"; if mkdir -p "$d" && mv "$1" "$f"; then wl-copy -t image/png < "$f"; notify-send -a Screenshot -i "$f" -- "Screenshot saved" "Copied to the clipboard"; else notify-send -a Screenshot -- "Screenshot failed" "Could not write to $d"; fi', [tmp, out]);
                     else Sys.notify("Screenshot failed", "Could not write the picture");
                 }, Qt.size(Math.round(wd * k), Math.round(ht * k)));
                 if (!ok) root.stop();

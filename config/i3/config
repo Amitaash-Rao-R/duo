@@ -29,7 +29,7 @@ client.unfocused        #33393e #1c1f22 #a3a9ae #33393e   #33393e
 client.urgent           #e0b16f #2b2316 #dcd7cb #e0b16f   #e0b16f
 client.background       #1c1f22
 
-# ---- media keys
+# ---- media keys (also work on the lock screen)
 #> Media|Volume up
 bindsym XF86AudioRaiseVolume exec --no-startup-id duo vol-up
 #> Media|Volume down
@@ -62,3 +62,7 @@ for_window [class="^steam$" title="^(Friends List|Steam - News|Steam Settings)"]
 
 # ---- start the session: environment for portals and apps, wallpaper, clipboard history, idle (paused while media plays), shell
 exec --no-startup-id duo init
+
+# TV (HDMI): workspace 2 goes to the TV when it is connected (the name depends on the NVIDIA driver)
+workspace 1 output eDP-1
+workspace 2 output HDMI-1-0 HDMI-1-1 HDMI-0

@@ -221,16 +221,18 @@ Works the same as on Wayland: bar with reserved space (dock window; i3 keeps win
 launcher and all panels (an override-redirect overlay that takes keyboard focus while a panel is open and gives it
 back on close), OSD, audio, network, Bluetooth, battery, media, polkit prompts, workspaces (i3 IPC).
 Not available in Quickshell on X11, replaced: lock screen → i3lock-color with the palette; idle → xss-lock;
-screenshot → maim + slop; wallpaper → xwallpaper; clipboard history → the shell feeds cliphist itself.
+screenshot → maim + slop; wallpaper → xwallpaper; clipboard history → the shell feeds cliphist itself (text and pictures).
 No polybar/eww fallback was needed.
 
 ## Everyday
 
 - Settings for the shell: `~/.config/duo/shell.json` (bar height, clock format, animation speed, wallpaper folder). Saved = applied.
 - Keybinds: `~/.config/duo/keys.conf` (both sessions). A `#> Category|Description` line above a bind lists it under Super+/.
-- Update: `git pull`, then `sudo ./install.sh`. Files you edited in `~/.config` stay yours; if duo's version changed too, it is saved
+- Update: `duo update` gets the newest version from GitHub and applies it to the running session (no reboot, windows stay open);
+  `duo update FILE.patch` adds a patch instead. It says so if a part needs the full `sudo ./install.sh` and a reboot. Files you edited in `~/.config` stay yours; if duo's version changed too, it is saved
   next to yours as `NAME.duo-new`. `--reset-config` goes back to duo's versions (yours are backed up).
 - USB sticks and memory cards are opened when you plug them in (not while locked). Eject them in Files.
+- The login screen uses your wallpaper and clock format, from a copy in `/var/lib/duo/look` (other accounts on the laptop can see it).
 - `duo ram` shows memory now. `duo status` shows WARP and NVIDIA state. Logs: `~/.local/state/duo/`.
 - Battery: 47.8 of 70 Wh (68 %) after 135 cycles. Linux cannot set a charge limit on this model; look for
   "Battery Care" / "Adaptive Battery Optimizer" in the BIOS (GRUB menu → UEFI Firmware Settings).

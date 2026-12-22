@@ -39,8 +39,9 @@ case "${1:-}" in
         sway > "$STATE/sway.log" 2>&1
         rc=$?; cleanup; exit $rc ;;
     i3)
+        # key repeat like sway (300 ms, then 40 a second), as a server default so keyboards plugged in later get it too
         vt=${XDG_VTNR:-$(fgconsole 2>/dev/null || echo 1)}
-        startx /usr/local/bin/duo-session i3-inside -- "vt$vt" -keeptty -nolisten tcp > "$STATE/xorg-start.log" 2>&1
+        startx /usr/local/bin/duo-session i3-inside -- "vt$vt" -keeptty -nolisten tcp -ardelay 300 -arinterval 25 > "$STATE/xorg-start.log" 2>&1
         rc=$?; cleanup; exit $rc ;;
     i3-inside)
         common

@@ -27,9 +27,10 @@ seat seat0 xcursor_theme Adwaita 24
 seat * hide_cursor when-typing enable
 focus_follows_mouse no
 mouse_warping none
+focus_on_window_activation focus
 floating_modifier $mod normal
 
-# ---- look: same values as i3 and the shell (12 px gaps, 2 px borders, palette in ~/.config/duo/palette)
+# ---- look: same values as i3 and the shell (12 px gaps, 2 px borders)
 font pango:Atkinson Hyperlegible 11
 default_border pixel 2
 default_floating_border pixel 2
