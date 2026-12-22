@@ -58,6 +58,7 @@ thunar
 thunar-volman
 tumbler
 gvfs
+udisks2             # opens USB sticks when plugged in (duo-usb)
 file-roller
 firefox
 pavucontrol

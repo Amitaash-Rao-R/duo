@@ -5,7 +5,8 @@ import Quickshell.Io
 import qs.core
 
 // Workspaces and windows from sway or i3. Both speak the same IPC, so one parser serves both sessions.
-// Any event re-reads the workspace list and the tree (a few kB), at most once every 40 ms.
+// Any event re-reads the workspace list and the tree (a few kB), at most once every 40 ms (300 ms for title changes,
+// which some programs send many times a second). A steady stream of events delays a read, but never cancels it.
 Singleton {
     id: root
     readonly property string msg: Sys.wayland ? "swaymsg" : "i3-msg"
@@ -91,12 +92,14 @@ Singleton {
         id: events
         running: true
         command: [root.msg, "-t", "subscribe", "-m", '["workspace","window","output","mode"]']
-        stdout: SplitParser { onRead: _ => soon.restart() }
-        onRunningChanged: if (running) soon.restart()
+        stdout: SplitParser { onRead: e => /"change":\s*"title"/.test(e.slice(0, 200)) ? titles.start() : soon.start() }
+        onRunningChanged: if (running) soon.start()
         onExited: retry.restart()
     }
     Timer { id: retry; interval: 1500; onTriggered: events.running = true }
-    Timer { id: soon; interval: 40; onTriggered: { if (read.running) again = true; else read.running = true } }
+    Timer { id: soon; interval: 40; onTriggered: root.reread() }
+    Timer { id: titles; interval: 300; onTriggered: root.reread() }
+    function reread() { if (read.running) again = true; else read.running = true }
     property bool again: false
     Process {
         id: read
@@ -107,6 +110,6 @@ Singleton {
                 if (i > 0) root.parse(text.slice(0, i), text.slice(i + 3));
             }
         }
-        onExited: if (root.again) { root.again = false; soon.restart() }
+        onExited: if (root.again) { root.again = false; soon.start() }
     }
 }

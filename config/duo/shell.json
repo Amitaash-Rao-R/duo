@@ -5,6 +5,7 @@
     "dateFormat": "ddd d MMM",
     "toastMs": 5000,
     "osdMs": 1500,
+    "sleepOnBatteryMin": 15,
     "showTitle": true,
     "wallpaperDir": "~/Pictures/Wallpapers",
     "terminal": "alacritty",

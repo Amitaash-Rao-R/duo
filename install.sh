@@ -6,6 +6,7 @@
 #   sudo ./install.sh --rollback       undo the most recent install, from its backup
 #   sudo ./install.sh --rollback STAMP undo a specific install (see /var/backups/duo/)
 #   options: --user NAME               the account to set up (default: the user who ran sudo)
+#            --reset-config            replace your edited settings in ~/.config with duo's (a backup is kept)
 #
 # Safety: saves the package list and a timestamped copy of every file it touches first (/var/backups/duo/STAMP),
 # logs everything (/var/log/duo/), stops at the first error with a clear message, never touches the Windows
@@ -19,15 +20,16 @@ ROOT=${DUO_TEST_ROOT:-}                       # tests only: run against a fake r
 STAMP=$(date +%Y%m%d-%H%M%S)
 BKROOT="$ROOT/var/backups/duo"
 LOGDIR="$ROOT/var/log/duo"
-DRY=0; MODE=install; TARGET_USER=""; WANT_STAMP=""
+DRY=0; RESET=0; MODE=install; TARGET_USER=""; WANT_STAMP=""
 STEP="start"
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY=1 ;;
+        --reset-config) RESET=1 ;;
         --rollback) MODE=rollback; if [ -n "${2:-}" ] && [ "${2#--}" = "$2" ]; then WANT_STAMP=$2; shift; fi ;;
         --user) TARGET_USER=${2:?--user needs a name}; shift ;;
-        -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
     esac
     shift
@@ -124,6 +126,41 @@ put_tree() {
         rel=${f#"$src"/}
         mode=644; [ -x "$f" ] && mode=755
         put "$f" "$dst/$rel" "$mode" "$owner"
+    done < <(find "$src" -type f -print0 | sort -z)
+}
+# true if FILE is exactly what some earlier version of the repo installed as config/REL (so you never changed it)
+was_default() {
+    local rel=$1 file=$2 c
+    command -v git >/dev/null || return 1
+    while read -r c; do
+        git -c safe.directory="$REPO" -C "$REPO" show "$c:config/$rel" 2>/dev/null | fill_in "$rel" | cmp -s - "$file" && return 0
+    done < <(git -c safe.directory="$REPO" -C "$REPO" log --format=%H -- "config/$rel" 2>/dev/null)
+    return 1
+}
+# per-user values in a config file: stdin → stdout
+fill_in() {
+    case "$1" in
+        qt6ct/qt6ct.conf) sed "s|@HOME@|${UHOME#"$ROOT"}|g" ;;
+        duo/shell.json) sed 's|"wallpaperDir": "~/Pictures/Wallpapers"|"wallpaperDir": "~/Pictures/Wallpapers/duo"|' ;;
+        *) cat ;;
+    esac
+}
+# Your settings: like put_tree, but a file you edited stays yours. BASE holds what duo installed last time, to tell the
+# two apart. If duo's own version changed too, it is saved next to yours as NAME.duo-new.
+put_config() {
+    local src=$1 dst=$2 f rel d b
+    while IFS= read -r -d '' f; do
+        rel=${f#"$src"/}; d="$dst/$rel"; b="$BASE/config/$rel"
+        if [ "$FIRST" = 1 ] || [ "$RESET" = 1 ] || [ ! -f "$d" ] || cmp -s "$f" "$d" || { [ -f "$b" ] && cmp -s "$b" "$d"; } || { [ ! -f "$b" ] && was_default "$rel" "$d"; }; then
+            put "$f" "$d" 644 "$OWN"
+            if [ -f "$d.duo-new" ]; then save "$d.duo-new"; run rm -f "$d.duo-new"; fi
+        elif [ -f "$b" ] && cmp -s "$b" "$f"; then
+            note "kept your version: .config/$rel"
+        else
+            put "$f" "$d.duo-new" 644 "$OWN"
+            warn "kept your version: .config/$rel (duo's version is next to it: ${rel##*/}.duo-new)"
+        fi
+        put "$f" "$b" 644
     done < <(find "$src" -type f -print0 | sort -z)
 }
 # remove files in DST that are not in SRC (after backing them up), so an updated shell has no stale QML files
@@ -430,6 +467,7 @@ install_all() {
     put "$REPO/bin/duo-greeter" "$ROOT/usr/local/bin/duo-greeter" 755
     put "$REPO/bin/duo-grub" "$ROOT/usr/local/bin/duo-grub" 755
     put "$REPO/bin/duo-media-awake" "$ROOT/usr/local/bin/duo-media-awake" 755
+    put "$REPO/bin/duo-usb" "$ROOT/usr/local/bin/duo-usb" 755
     put_tree "$REPO/theme/wallpapers" "$ROOT/usr/local/share/duo/wallpapers"
     put "$REPO/theme/wallpapers/01-mist.png" "$ROOT/usr/local/share/duo/wallpapers/greeter.png"
     # login screen: your account, both sessions (the greeter user cannot read your home folder)
@@ -500,13 +538,15 @@ EOF
 
     # ---------------------------------------------------------- 7. your settings
     step "7/9  Your settings (both sessions, theme, apps)"
-    local C="$UHOME/.config" stage tmp
+    local C="$UHOME/.config" stage tmp BASE FIRST d
     # fill in the per-user values first, so a second run finds identical files and changes nothing
     stage=$(mktemp -d)
     cp -a "$REPO/config/." "$stage/"
-    sed -i "s|@HOME@|${UHOME#"$ROOT"}|g" "$stage/qt6ct/qt6ct.conf"
-    sed -i 's|"wallpaperDir": "~/Pictures/Wallpapers"|"wallpaperDir": "~/Pictures/Wallpapers/duo"|' "$stage/duo/shell.json"
-    put_tree "$stage" "$C" "$OWN"
+    for d in qt6ct/qt6ct.conf duo/shell.json; do fill_in "$d" < "$REPO/config/$d" > "$stage/$d"; done
+    # the first install takes over the old settings (backed up); later runs respect your changes
+    BASE="$ROOT/var/lib/duo/$TARGET_USER"; FIRST=1
+    if [ -f "$BASE/done" ] || { [ ! -d "$BASE" ] && [ -f "$C/duo/keys.conf" ]; }; then FIRST=0; fi
+    put_config "$stage" "$C"
     rm -rf "$stage"
     # fresh wallpapers in their own folder; your other pictures stay where they are
     put_tree "$REPO/theme/wallpapers" "$UHOME/Pictures/Wallpapers/duo" "$OWN"
@@ -518,7 +558,7 @@ EOF
         fi
     fi
     # app settings that lived in the old per-session config folders move to the shared one
-    local old d name
+    local old name
     for old in "$UHOME/.config-awesome" "$UHOME/.config-xfce"; do
         [ -d "$old" ] || continue
         for d in "$old"/*; do
@@ -532,7 +572,13 @@ EOF
         move_aside "$old"
     done
     # the old sessions' own configs (kept in the backup, not deleted)
-    for d in mango waybar rofi mako foot swaylock xfce4 awesome quickshell; do move_aside "$C/$d"; done
+    # only the first time: anything there later is something you installed yourself
+    if [ "$FIRST" = 1 ]; then
+        for d in mango waybar rofi mako foot swaylock xfce4 awesome quickshell; do move_aside "$C/$d"; done
+        # Thunar is still the file manager, and keeps its settings in the xfce4 folder
+        d=xfce4/xfconf/xfce-perchannel-xml/thunar.xml
+        if [ -f "$BK/moved${C#"$ROOT"}/$d" ]; then put "$BK/moved${C#"$ROOT"}/$d" "$C/$d" 644 "$OWN"; fi
+    fi
     move_aside "$UHOME/.local/share/dbus-1/services/org.freedesktop.Notifications.service"
     move_aside "$UHOME/.local/bin/notify-daemon"
     move_aside "$UHOME/.local/share/notch-backup"
@@ -552,9 +598,11 @@ EOF
         tmp=$(mktemp); printf 'UseDiscreteGpu=true\nEnableFeralGamemode=true\n' > "$tmp"
         put "$tmp" "$prism" 644 "$OWN"; rm -f "$tmp"
     fi
-    set_kv "$prism" UseDiscreteGpu true
-    set_kv "$prism" EnableFeralGamemode true
-    ok "Prism Launcher: discrete GPU + GameMode on"
+    if [ "$FIRST" = 1 ] || [ "$RESET" = 1 ]; then
+        set_kv "$prism" UseDiscreteGpu true
+        set_kv "$prism" EnableFeralGamemode true
+        ok "Prism Launcher: discrete GPU + GameMode on"
+    fi
     getent group gamemode >/dev/null 2>&1 && ! id -nG "$TARGET_USER" | grep -qw gamemode && { manifest "group-added gamemode"; run gpasswd -a "$TARGET_USER" gamemode; }
     # Bitwarden (Flatpak, Electron) runs natively on Wayland
     if [ -z "$ROOT" ] && flatpak info com.bitwarden.desktop >/dev/null 2>&1; then
@@ -562,7 +610,7 @@ EOF
         run flatpak override --socket=wayland --env=ELECTRON_OZONE_PLATFORM_HINT=auto com.bitwarden.desktop
     fi
     # GTK 4 / portals read the dark preference and fonts from dconf
-    if [ -z "$ROOT" ]; then
+    if [ -z "$ROOT" ] && { [ "$FIRST" = 1 ] || [ "$RESET" = 1 ]; }; then
         as_user dbus-run-session sh -c 'gsettings set org.gnome.desktop.interface color-scheme prefer-dark
             gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark
             gsettings set org.gnome.desktop.interface icon-theme Papirus-Dark
@@ -572,6 +620,7 @@ EOF
             gsettings set org.gnome.desktop.interface monospace-font-name "JetBrainsMono Nerd Font 11"' || warn "gsettings failed (GTK 4 apps may start light until next login)"
         as_user fc-cache -f
     fi
+    if [ "$DRY" = 0 ]; then tmp=$(mktemp); echo "settings installed once" > "$tmp"; put "$tmp" "$BASE/done"; rm -f "$tmp"; fi
     ok "settings in place for $TARGET_USER"
 
     # ---------------------------------------------------------- 8. remove the old sessions

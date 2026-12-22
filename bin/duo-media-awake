@@ -1,15 +1,34 @@
 #!/bin/bash
-# duo-media-awake: no dimming or lock while any media player is playing (YouTube in Firefox, mpv, Spotify, ...).
+# duo-media-awake: no dimming or lock while a video is playing (YouTube in Firefox, mpv, ...). Music does not count:
+# the screen still locks, and the music keeps playing.
 # sway: playing windows hold an idle inhibitor (the idle timer restarts when playback stops).
 # i3: the X screensaver timer is reset every 20 s while playing.
 if [ -n "${XDG_RUNTIME_DIR:-}" ]; then RUN="$XDG_RUNTIME_DIR/duo"; else RUN="$HOME/.local/state/duo/run"; fi
 mkdir -p "$RUN"
 exec 7>"$RUN/media.lock"; flock -n 7 || exit 0
+
+# true if any playing player shows video. A music page that hides its address (some browsers do) still counts as video.
+video_playing() {
+    local p
+    while IFS= read -r p; do
+        [ "$(playerctl -p "$p" status 2>/dev/null)" = Playing ] || continue
+        case "${p,,}" in
+            spotify*|ncspot*|psst*|mpd*|cmus*|moc*|rhythmbox*|lollypop*|amberol*|elisa*|strawberry*|clementine*|audacious*|deadbeef*|quodlibet*|tauon*|feishin*|cider*|gapless*) continue ;;
+        esac
+        case "$(playerctl -p "$p" metadata xesam:url 2>/dev/null)" in
+            *://music.youtube.com/*|*://open.spotify.com/*|*://soundcloud.com/*|*://music.apple.com/*|*://*.bandcamp.com/*) continue ;;
+            *.mp3|*.flac|*.ogg|*.opus|*.m4a|*.aac|*.wav|*.wma) continue ;;
+        esac
+        return 0
+    done < <(playerctl -l 2>/dev/null)
+    return 1
+}
+
 on=0
 while sleep 20; do
     if [ -n "${WAYLAND_DISPLAY:-}" ]; then swaymsg -t get_version >/dev/null 2>&1 || exit 0
     else i3-msg -t get_version >/dev/null 2>&1 || exit 0; fi
-    playing=0; playerctl -a status 2>/dev/null | grep -qx Playing && playing=1
+    playing=0; video_playing && playing=1
     if [ -n "${WAYLAND_DISPLAY:-}" ]; then
         if [ "$playing" != "$on" ]; then
             if [ "$playing" = 1 ]; then swaymsg '[all] inhibit_idle open' >/dev/null; else swaymsg '[all] inhibit_idle none' >/dev/null; fi

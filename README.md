@@ -44,7 +44,8 @@ packages/remove.txt        removal candidates (shown and confirmed before anythi
 bin/duo                    one command for both sessions (keybinds call it): duo --help
 bin/duo-session            starts sway or i3 with only its own environment
 bin/duo-greeter            login screen launcher (greeter sway + Quickshell, tuigreet fallback)
-bin/duo-media-awake        keeps the screen awake while media plays
+bin/duo-media-awake        keeps the screen awake while a video plays
+bin/duo-usb                opens USB sticks when they are plugged in
 shell/                     the Quickshell shell (installed to /usr/local/share/duo/shell)
   shell.qml                picks the Wayland or X11 parts at start
   greeter.qml              login screen
@@ -176,9 +177,12 @@ Super+− shows it; Super+` is a drop-down terminal), resize mode (Super+R). Sup
 | 4 min 50 s | dim to 10 % (swayidle) | dim to 10 % (xss-lock) |
 | 5 min | Quickshell lock | i3lock-color |
 | 5 min 30 s | screen off | screen off (DPMS) |
+| 15 min, on battery only | sleep | sleep |
 | suspend / lid | lock first | lock first |
 
-Nothing dims or locks while a media player is playing (`duo-media-awake`, via MPRIS), or while Stay awake is on (Super+X).
+Nothing dims or locks while a video is playing (`duo-media-awake`, via MPRIS), or while Stay awake is on (Super+X). Music does not
+hold off the lock; it keeps playing. A music page in a browser that hides its address still counts as video.
+Change the 15 minutes with `sleepOnBatteryMin` in `shell.json` (0 = never). Sleep never starts while something plays.
 
 ## Which app runs where
 
@@ -224,7 +228,9 @@ No polybar/eww fallback was needed.
 
 - Settings for the shell: `~/.config/duo/shell.json` (bar height, clock format, animation speed, wallpaper folder). Saved = applied.
 - Keybinds: `~/.config/duo/keys.conf` (both sessions). A `#> Category|Description` line above a bind lists it under Super+/.
-- To change the setup for good, edit the repo and run `sudo ./install.sh` again (changed files are backed up first).
+- Update: `git pull`, then `sudo ./install.sh`. Files you edited in `~/.config` stay yours; if duo's version changed too, it is saved
+  next to yours as `NAME.duo-new`. `--reset-config` goes back to duo's versions (yours are backed up).
+- USB sticks and memory cards are opened when you plug them in (not while locked). Eject them in Files.
 - `duo ram` shows memory now. `duo status` shows WARP and NVIDIA state. Logs: `~/.local/state/duo/`.
 - Battery: 47.8 of 70 Wh (68 %) after 135 cycles. Linux cannot set a charge limit on this model; look for
   "Battery Care" / "Adaptive Battery Optimizer" in the BIOS (GRUB menu → UEFI Firmware Settings).

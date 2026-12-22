@@ -8,6 +8,7 @@
 #   duo wallpaper next|set FILE|apply
 #   duo vol-up|vol-down|vol-mute|mic-mute|bri-up|bri-down
 #   duo idle toggle|status           stay-awake switch
+#   duo suspend                      lock first, then sleep (never sleeps unlocked)
 #   duo fan toggle|status            HP fan full speed / automatic
 #   duo hdmi on|off|status           external HDMI (wired to the NVIDIA GPU)
 #   duo warp toggle|status           Cloudflare WARP, started only when wanted
@@ -56,6 +57,7 @@ init() {
     fi
     setsid -f "$0" idle daemon >/dev/null 2>&1
     setsid -f duo-media-awake >/dev/null 2>&1
+    setsid -f duo-usb >/dev/null 2>&1
     setsid -f "$0" shell >/dev/null 2>&1
 }
 
@@ -117,6 +119,12 @@ lock() {
     fi
 }
 
+# lock, and sleep only once the lock is really up
+suspend() {
+    if ! lock; then say "Not sleeping" "The screen could not be locked"; return 1; fi
+    systemctl suspend
+}
+
 # ---------------------------------------------------------------- screenshots and colors
 shot() {
     local mode=${1:-area} dir out
@@ -166,40 +174,84 @@ wallpaper() {
     esac
 }
 
-# ---------------------------------------------------------------- idle: dim, lock, screen off, lock before sleep
+# ---------------------------------------------------------------- idle: dim, lock, screen off, sleep on battery, lock before sleep
 idle() {
     case "${1:-status}" in
-        daemon)
-            exec 9>"$RUN/idle.lock"; flock -w 5 9 || exit 0        # after a toggle, wait for the old one to be gone
-            if wayland && [ -e "$RUN/awake" ]; then
-                # stay awake: no dimming and no idle lock, but sleep (closing the lid) still locks first
-                exec swayidle -w before-sleep "$0 lock"
-            elif wayland; then
-                exec swayidle -w \
-                    timeout 290 "$0 dim" resume "$0 undim" \
-                    timeout 300 "$0 lock" \
-                    timeout 330 'swaymsg "output * power off"' resume 'swaymsg "output * power on"' \
-                    before-sleep "$0 lock"
-            else
-                xset s 290 10 && xset dpms 0 0 330
-                exec xss-lock -n "$0 dim-until-active" --transfer-sleep-lock -- "$0" lock --nofork
-            fi ;;
+        daemon) idle_daemon ;;
         toggle)
-            if [ -e "$RUN/awake" ]; then
-                rm -f "$RUN/awake"
-                if wayland; then idle_restart; else xset s 290 10 +dpms; xset dpms 0 0 330; fi
-            else
-                : > "$RUN/awake"
-                if wayland; then idle_restart; else xset s off -dpms; fi
-            fi ;;
+            if [ -e "$RUN/awake" ]; then rm -f "$RUN/awake"; else : > "$RUN/awake"; fi
+            if wayland; then pkill -u "$(id -u)" -x swayidle; else idle_x11_timers; fi    # the daemon below starts swayidle again with the new setting
+            setsid -f "$0" idle daemon >/dev/null 2>&1 ;;                                   # only if it is not running any more
         status) [ -e "$RUN/awake" ] && echo awake || echo normal ;;
     esac
 }
-idle_restart() { pkill -u "$(id -u)" -x swayidle; setsid -f "$0" idle daemon >/dev/null 2>&1; }
-dim() { : > "$RUN/dimmed"; brightnessctl -q -s -c backlight set 10% 2>/dev/null; }
+# Keeps swayidle / xss-lock running for the whole session: they are what locks the screen before sleep.
+# Children get no copy of the lock file (9>&-), so a leftover child can never block the next daemon.
+idle_daemon() {
+    exec 9>"$RUN/idle.lock"; flock -n 9 || exit 0
+    local t0
+    setsid -f "$0" idle-sleep 9>&- >/dev/null 2>&1
+    while :; do
+        t0=$(date +%s)
+        if wayland && [ -e "$RUN/awake" ]; then
+            # stay awake: no dimming and no idle lock, but sleep (closing the lid) still locks first
+            swayidle -w before-sleep "$0 lock" 9>&-
+        elif wayland; then
+            swayidle -w \
+                timeout 290 "$0 dim" resume "$0 undim" \
+                timeout 300 "$0 lock" \
+                timeout 330 "swaymsg 'output * power off'; : > '$RUN/screen-off'" resume "rm -f '$RUN/screen-off'; swaymsg 'output * power on'" \
+                before-sleep "$0 lock" \
+                after-resume "swaymsg 'output * power on'" 9>&-
+            rm -f "$RUN/screen-off"
+        else
+            idle_x11_timers
+            xss-lock -n "$0 dim-until-active" --transfer-sleep-lock -- "$0" lock --nofork 9>&-
+        fi
+        [ $(( $(date +%s) - t0 )) -lt 3 ] && sleep 2
+        wm_msg -t get_version >/dev/null 2>&1 9>&- || exit 0       # the session has ended
+    done
+}
+idle_x11_timers() {
+    if [ -e "$RUN/awake" ]; then xset s off -dpms
+    else xset s 290 10 +dpms; xset dpms 0 0 330; fi
+}
+# Dim to 10 %, but never make a darker screen brighter. The level is saved first; undim restores it.
+dim() {
+    local cur max
+    cur=$(brightnessctl -c backlight get 2>/dev/null) && max=$(brightnessctl -c backlight max 2>/dev/null) || return 0
+    : > "$RUN/dimmed"
+    [ "$cur" -gt $((max / 10)) ] && cur=$((max / 10))
+    brightnessctl -q -s -c backlight set "$cur" 2>/dev/null
+}
 undim() { brightnessctl -q -r -c backlight 2>/dev/null; sleep 0.2; rm -f "$RUN/dimmed"; }
 # X11: xss-lock runs this when idle starts and kills it on any activity (or once the lock is up)
 dim_until_active() { dim; trap 'undim; exit 0' TERM INT HUP; while :; do sleep 60 & wait $!; done; }
+
+on_battery() {
+    local s
+    for s in /sys/class/power_supply/*; do
+        [ "$(cat "$s/type" 2>/dev/null)" = Mains ] && { [ "$(cat "$s/online" 2>/dev/null)" = 0 ]; return; }
+    done
+    return 1
+}
+screen_off() { if wayland; then [ -e "$RUN/screen-off" ]; else xset q 2>/dev/null | grep -q 'Monitor is Off'; fi; }
+# Sleep after "sleepOnBatteryMin" idle minutes (shell.json; 0 = never), only on battery and never while something plays.
+# The screen goes off after 5.5 minutes, so the rest of the time is counted from there, once a minute.
+idle_sleep() {
+    exec 6>"$RUN/idle-sleep.lock"; flock -n 6 || exit 0
+    local min off=0
+    while sleep 60; do
+        wm_msg -t get_version >/dev/null 2>&1 || exit 0
+        min=$(sed -n 's/.*"sleepOnBatteryMin"[^0-9]*\([0-9][0-9]*\).*/\1/p' "$CONF/shell.json" 2>/dev/null | head -1); min=${min:-15}
+        if [ "$min" = 0 ] || [ -e "$RUN/awake" ] || ! screen_off; then off=0; continue; fi
+        off=$((off + 1))
+        [ $((off + 5)) -ge "$min" ] && on_battery || continue
+        playerctl -a status 2>/dev/null | grep -qx Playing && continue
+        suspend 6>&-; off=0
+        wayland || xset dpms force on
+    done
+}
 
 # ---------------------------------------------------------------- hardware
 fan() {
@@ -212,19 +264,31 @@ fan() {
     esac
 }
 gpu_state() { [ -r "$NV/power/runtime_status" ] && { [ "$(cat "$NV/power/runtime_status")" = suspended ] && echo asleep || echo active; }; }
+# X11 names of connected screens other than the built-in one
+ext_outputs() { xrandr -q 2>/dev/null | awk '$2 == "connected" && $1 !~ /^eDP/ { print $1 }'; }
 hdmi() {
+    local ext o
     case "${1:-status}" in
         on)
             if wayland; then
                 touch "$CONF/hdmi"; say "HDMI turns on at your next login" "sway then also uses the NVIDIA GPU, so it stays awake while you are logged in"
             else
-                xrandr --setprovideroutputsource NVIDIA-G0 modesetting 2>/dev/null || xrandr --setprovideroutputsource 1 0
-                xrandr --auto; say "HDMI on" "The NVIDIA GPU stays awake while a screen is connected"
+                xrandr --setprovideroutputsource NVIDIA-G0 modesetting 2>/dev/null || xrandr --setprovideroutputsource 1 0 2>/dev/null
+                mapfile -t ext < <(ext_outputs)
+                [ ${#ext[@]} -gt 0 ] || { say "No HDMI screen found" "Check the cable, then try again"; return 1; }
+                for o in "${ext[@]}"; do xrandr --output "$o" --auto --right-of eDP-1; done
+                say "HDMI on" "The NVIDIA GPU stays awake while a screen is connected"
             fi ;;
         off)
-            rm -f "$CONF/hdmi"
-            wayland && say "HDMI turns off at your next login" "" || { xrandr --auto; say "HDMI off"; } ;;
-        status) [ -e "$CONF/hdmi" ] && echo on || echo off ;;
+            if wayland; then rm -f "$CONF/hdmi"; say "HDMI turns off at your next login" ""
+            else
+                mapfile -t ext < <(ext_outputs)
+                for o in "${ext[@]}"; do xrandr --output "$o" --off; done
+                say "HDMI off"
+            fi ;;
+        status)
+            if wayland; then [ -e "$CONF/hdmi" ] && echo on || echo off
+            else xrandr --listactivemonitors 2>/dev/null | awk 'NR > 1 && $NF !~ /^eDP/ { n = 1 } END { print n ? "on" : "off" }'; fi ;;
     esac
 }
 warp() {
@@ -251,7 +315,7 @@ media() {
         vol-mute) wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle ;;
         mic-mute) wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle ;;
         bri-up)   brightnessctl -q -c backlight set 5%+ ;;
-        bri-down) brightnessctl -q -c backlight set 5%- ;;
+        bri-down) brightnessctl -q -c backlight --min-value="$(( $(brightnessctl -c backlight max 2>/dev/null || echo 100) / 100 ))" set 5%- ;;   # stops at 1 %, like the slider
     esac
 }
 
@@ -278,6 +342,9 @@ case "${1:-}" in
     dismiss-all) call dismissAll ;;
     wallpaper) shift; wallpaper "$@" ;;
     idle) idle "${2:-status}" ;;
+    idle-sleep) idle_sleep ;;
+    suspend) suspend ;;
+    leds) call leds >/dev/null ;;
     dim) dim ;;
     undim) undim ;;
     dim-until-active) dim_until_active ;;
@@ -287,5 +354,5 @@ case "${1:-}" in
     status) echo "warp=$(warp status)"; echo "gpu=$(gpu_state)" ;;
     vol-up|vol-down|vol-mute|mic-mute|bri-up|bri-down) media "$1" ;;
     ram) ram ;;
-    *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

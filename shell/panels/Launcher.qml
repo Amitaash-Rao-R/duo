@@ -13,22 +13,25 @@ Picker {
     readonly property var actions: [
         { act: "wall", name: "Next wallpaper", icon: Icons.image },
         { act: "clipboard", name: "Clipboard history", icon: Icons.clipboard }, { act: "keys", name: "Keyboard shortcuts", icon: Icons.keyboard },
-        { act: "control", page: "wifi", name: "Wi-Fi", icon: Icons.wifi4 }, { act: "control", page: "bt", name: "Bluetooth", icon: Icons.bt },
+        { act: "control", page: "wifi", name: "Wi-Fi", keys: "wifi network internet", icon: Icons.wifi4 }, { act: "control", page: "bt", name: "Bluetooth", icon: Icons.bt },
         { act: "control", page: "audio", name: "Sound", icon: Icons.volHigh }, { act: "lock", name: "Lock screen", icon: Icons.lock },
-        { act: "shot", name: "Take screenshot", icon: Icons.shot }, { act: "power", name: "Power menu: suspend, log out, reboot, shut down", icon: Icons.power }]
+        { act: "shot", name: "Take screenshot", icon: Icons.shot }, { act: "power", name: "Power menu", icon: Icons.power },
+        { act: "suspend", name: "Suspend", keys: "sleep", icon: Icons.sleep }, { act: "power", page: "2", name: "Log out", keys: "logout sign out exit", icon: Icons.logout },
+        { act: "power", page: "3", name: "Restart", keys: "reboot", icon: Icons.reboot }, { act: "power", page: "4", name: "Shut down", keys: "shutdown power off poweroff", icon: Icons.power }]
     model: {
         const q = query.trim(), out = [];
         const r = Calc.calc(q);
         if (r !== null) out.push({ calc: r });
         for (const a of Apps.search(q)) out.push(a);
         if (q.length > 1)
-            for (const a of root.actions) if (Fuzzy.score(q, [[a.name, 1]]) >= 55 * q.split(/\s+/).length) out.push(a);
+            for (const a of root.actions) if (Fuzzy.score(q, [[a.name, 1], [a.keys, 0.9]]) >= 55 * q.split(/\s+/).length) out.push(a);
         return out;
     }
     onPicked: (e, mods) => {
         UI.close();
         if (e.calc !== undefined) { Sys.copy(e.calc); Sys.notify("Copied " + e.calc, "") }
         else if (e.act === "lock") Sys.duo(["lock"]);
+        else if (e.act === "suspend") Sys.duo(["suspend"]);
         else if (e.act === "wall") Wallpapers.next();
         else if (e.act === "shot") Sys.duo(["shot", "area"]);
         else if (e.act) UI.open(e.act, e.page);

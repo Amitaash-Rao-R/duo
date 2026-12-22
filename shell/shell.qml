@@ -51,6 +51,7 @@ ShellRoot {
         function wallpaper(): string { Wallpapers.next(); return "ok" }
         function refresh(): void { Theme.refresh() }
         function osd(kind: string): void { Osd.show(kind) }
+        function leds(): void { Osd.leds() }
         function ping(): string { return "ok" }
     }
 }

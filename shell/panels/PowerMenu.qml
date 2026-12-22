@@ -6,11 +6,14 @@ import qs.ui
 
 FocusScope {
     id: root
-    property int i: 0
+    // the launcher can open this with one entry already chosen (page = its number): one Enter then confirms it
+    readonly property int preset: /^[0-4]$/.test(UI.page) ? Number(UI.page) : -1
+    property int i: Math.max(0, preset)
     property int armed: -1
+    Component.onCompleted: if (preset >= 0 && items[preset].ask) { armed = preset; back.restart() }
     readonly property var items: [
         { name: "Lock", icon: Icons.lock }, { name: "Suspend", icon: Icons.sleep },
-        { name: "Log out", icon: Icons.logout, ask: true }, { name: "Reboot", icon: Icons.reboot, ask: true }, { name: "Shut down", icon: Icons.power, ask: true }]
+        { name: "Log out", icon: Icons.logout, ask: true }, { name: "Restart", icon: Icons.reboot, ask: true }, { name: "Shut down", icon: Icons.power, ask: true }]
     implicitWidth: items.length * 116 + 40
     implicitHeight: 172
     focus: true
@@ -18,7 +21,7 @@ FocusScope {
         if (items[n].ask && armed !== n) { armed = n; i = n; back.restart(); return }
         UI.close();
         if (n === 0) Sys.duo(["lock"]);
-        else if (n === 1) Sys.exec(["systemctl", "suspend"]);
+        else if (n === 1) Sys.duo(["suspend"]);
         else if (n === 2) Wm.dispatch("exit");
         else Sys.exec(["systemctl", n === 3 ? "reboot" : "poweroff"]);
     }

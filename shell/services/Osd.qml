@@ -43,6 +43,11 @@ Singleton {
     }
     FileView { id: capsF; printErrors: false; onLoaded: { const v = parseInt(text()) > 0; if (v !== root.caps) { root.caps = v; if (root.ledsReady) root.show("caps") } } }
     FileView { id: numF; printErrors: false; onLoaded: { const v = parseInt(text()) > 0; if (v !== root.num) { root.num = v; if (root.ledsReady) root.show("num") } } }
-    Timer { interval: 200; repeat: true; running: capsF.path !== "" || numF.path !== ""; onTriggered: { if (capsF.path) capsF.reload(); if (numF.path) numF.reload() } }
+    // read when a lock key is pressed ("duo leds", bound in keys.conf). The light can lag the key a little, so look twice.
+    // Only the lock screen, where those binds do not run, checks on a timer.
+    function leds() { readLeds(); late.restart() }
+    function readLeds() { if (capsF.path) capsF.reload(); if (numF.path) numF.reload() }
+    Timer { id: late; interval: 120; onTriggered: root.readLeds() }
+    Timer { interval: 400; repeat: true; running: LockState.locked; triggeredOnStart: true; onTriggered: root.readLeds() }
     Timer { interval: 1500; running: true; onTriggered: root.ledsReady = true }
 }

@@ -1,0 +1,26 @@
+#!/bin/bash
+# duo-usb: opens USB sticks and memory cards for use as soon as they are plugged in, and says so.
+# Waits for the kernel's messages (no polling, about 5 MB). Nothing is mounted while the screen is locked.
+# To remove one safely: the eject button in the file manager.
+if [ -n "${XDG_RUNTIME_DIR:-}" ]; then RUN="$XDG_RUNTIME_DIR/duo"; else RUN="$HOME/.local/state/duo/run"; fi
+mkdir -p "$RUN"
+exec 5>"$RUN/usb.lock"; flock -n 5 || exit 0
+
+handle() {
+    [ "$act" = add ] && [ "$usage" = filesystem ] || return 0
+    [ "$bus" = usb ] || [[ "$dev" == /dev/mmcblk* ]] || return 0
+    [ -e "$RUN/locked" ] || pgrep -u "$(id -u)" -x 'i3lock|swaylock' >/dev/null && return 0
+    udisksctl mount -b "$dev" --no-user-interaction >/dev/null 2>&1 || return 0       # already mounted, or not allowed
+    notify-send -a Files -i drive-removable-media -- "${label:-USB drive} is ready" "Open it in Files (Super+E)" 2>/dev/null
+}
+act=; dev=; bus=; usage=; label=
+while IFS= read -r l; do
+    case "$l" in
+        ACTION=*) act=${l#*=} ;;
+        DEVNAME=*) dev=${l#*=} ;;
+        ID_BUS=*) bus=${l#*=} ;;
+        ID_FS_USAGE=*) usage=${l#*=} ;;
+        ID_FS_LABEL=*) label=${l#*=} ;;
+        '') handle; act=; dev=; bus=; usage=; label= ;;
+    esac
+done < <(exec udevadm monitor --udev --property --subsystem-match=block 5>&- 2>/dev/null)
