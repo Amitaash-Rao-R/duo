@@ -92,3 +92,7 @@ If something breaks or could be better, please open an issue.
 [picom](https://github.com/yshui/picom), [greetd](https://git.sr.ht/~kennylevinsen/greetd),
 [i3lock-color](https://github.com/Raymo111/i3lock-color), [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/)
 and [Papirus](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme). Thank you to everyone who maintains them.
+
+## License
+
+I released duo under the [MIT License](LICENSE).
