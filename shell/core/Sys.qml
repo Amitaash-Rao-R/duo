@@ -7,7 +7,7 @@ Singleton {
     readonly property string home: Quickshell.env("HOME")
     readonly property bool wayland: (Quickshell.env("WAYLAND_DISPLAY") || "") !== ""
     readonly property string session: wayland ? "sway" : "i3"
-    readonly property string run: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/duo"
+    readonly property string run: Quickshell.env("XDG_RUNTIME_DIR") ? Quickshell.env("XDG_RUNTIME_DIR") + "/duo" : home + "/.local/state/duo/run"
 
     function exec(cmd: var) { Quickshell.execDetached(cmd) }
     // sh("script using $1", arg1, ...): arguments are never pasted into the script text
@@ -28,7 +28,7 @@ Singleton {
     function iconFor(name: var, fallback: var): string {
         if (!name) return fallback ? Quickshell.iconPath(fallback, true) : "";
         if (name.startsWith("/")) return "file://" + name;
-        if (/^(file|image|qrc|https?):/.test(name)) return name;
+        if (/^(file|image|qrc):/.test(name)) return name;
         return Quickshell.iconPath(name, true) || (fallback ? Quickshell.iconPath(fallback, true) : "");
     }
 }

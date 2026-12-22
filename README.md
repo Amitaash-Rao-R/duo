@@ -29,7 +29,7 @@ Hardware this was built for: HP Victus 15-fa0xxx, i7-12650H, RTX 3050 Laptop (nv
 7. NVIDIA: **sleeps at idle**. sway drives only the Intel GPU. HDMI (wired to the NVIDIA GPU): `duo hdmi on` (i3: immediately; sway: from the next login).
 8. Docker, libvirt and WARP: **start when used** (docker and libvirt on their sockets; WARP from the control center).
 9. Firewall: **nftables** (no resident daemon) instead of firewalld. Incoming dropped, outgoing allowed, docker/libvirt untouched.
-10. Boot menu: **2 s** with Windows listed; GRUB is themed (systemd-boot cannot be). **"Advanced options" removed**: no submenu, no recovery entry, no fallback initramfs (it was 84 MB and rebuilt on every kernel update).
+10. Boot menu: **2 s**, plain black with white text in a large fixed-width font. Rebuild it with `sudo duo-grub`, not `grub-mkconfig`: it checks the new menu before replacing the old one and keeps the short name. **"Advanced options" removed**: no submenu, no recovery entry, no fallback initramfs (it was 84 MB and rebuilt on every kernel update).
 11. Brave: **removed** (Firefox is native on Wayland).
 12. Old sessions and tools: **removed after you confirm the list** (XFCE, awesome, mango, waybar, rofi, mako, foot, sddm, weston, firewalld, XWayland, …).
 13. Shell: **the Notch design**, ported to both sessions, in the new palette.
@@ -55,7 +55,7 @@ config/                    goes to ~/.config: sway, i3, duo (keys, shell.json, X
                            gtk-3.0, gtk-4.0, qt6ct, fontconfig, xdg-desktop-portal
 system/                    goes to /: greetd, PAM, NVIDIA power, udev (GPU names, AC/battery), nftables,
                            journald, console colors, X11 touchpad, duo-power
-theme/                     palette.json, wallpapers (generated), GRUB theme
+theme/                     palette.json, wallpapers (generated)
 tools/verify.sh            Phase 5 checks;  tools/contrast.py  WCAG table;  tools/make-assets.py  regenerates images
 ```
 
@@ -64,11 +64,11 @@ tools/verify.sh            Phase 5 checks;  tools/contrast.py  WCAG table;  tool
 Works as is. The installer finds what is missing (sound, Bluetooth, Intel graphics, NVIDIA driver + `prime-run`,
 file manager, Firefox, Prism Launcher, …) and installs it.
 
-- Boot loader: **GRUB** gets the themed 2 s menu without "Advanced options". **systemd-boot** (the EndeavourOS
-  default) gets a 2 s menu, no fallback entries and the same kernel options; it cannot be themed. Windows shows up in
-  both if it is installed.
+- Boot loader: **GRUB** gets a plain 2 s menu without "Advanced options". **systemd-boot** (the EndeavourOS
+  default) gets a 2 s menu, no fallback entries and the same kernel options; Windows is not listed in GRUB
+  (use the firmware boot menu, F9 on HP).
 - NVIDIA: found by itself; `nvidia-open` (or `nvidia-open-dkms` with other kernels) is installed if missing.
-- No yay: i3lock-color is built from the AUR with git + makepkg.
+- AUR: swayfx and i3lock-color are built with git + makepkg, after showing you the build script and asking.
 - Log in on the text console as your user, connect to the network (`nmtui`), then follow the steps below
   (step 3 is not needed: there is no graphical login yet).
 
@@ -116,7 +116,7 @@ asks whether to remove the packages it added, rebuilds the initramfs and GRUB me
 
 ## Design system
 
-One palette everywhere (GRUB, login, console, both sessions, shell, terminal, GTK 3/4, Qt 6, i3lock). No pure white on pure black.
+One palette everywhere (login, console, both sessions, shell, terminal, GTK 3/4, Qt 6, i3lock). No pure white on pure black.
 
 | Role | Hex | on bg `#1c1f22` | on panel `#25292d` |
 |---|---|---|---|
@@ -200,6 +200,7 @@ Before: 12.97 s (firmware 5.3 + loader 1.7 + kernel 0.5 + initrd 1.4 + userspace
 Changes: GRUB menu 2 s (pressing Enter skips it), `/boot/efi` mounts on first use (was 1.1 s on the boot path),
 docker/containerd/libvirt/WARP/firewalld no longer start at boot (docker was 0.9 s on the boot path), no fallback
 initramfs, journal capped at 100 MB, `quiet`, zswap off (zram is already used). NetworkManager-wait-online stays off.
+The NVIDIA driver is kept out of the initramfs: EndeavourOS forces it in, which held up every boot by more than 4 seconds.
 Expected userspace ≈ 2 s. Firmware time is the BIOS and cannot be changed from Linux.
 
 ## Memory

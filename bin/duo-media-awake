@@ -2,7 +2,8 @@
 # duo-media-awake: no dimming or lock while any media player is playing (YouTube in Firefox, mpv, Spotify, ...).
 # sway: playing windows hold an idle inhibitor (the idle timer restarts when playback stops).
 # i3: the X screensaver timer is reset every 20 s while playing.
-RUN="${XDG_RUNTIME_DIR:-/tmp}/duo"; mkdir -p "$RUN"
+if [ -n "${XDG_RUNTIME_DIR:-}" ]; then RUN="$XDG_RUNTIME_DIR/duo"; else RUN="$HOME/.local/state/duo/run"; fi
+mkdir -p "$RUN"
 exec 7>"$RUN/media.lock"; flock -n 7 || exit 0
 on=0
 while sleep 20; do

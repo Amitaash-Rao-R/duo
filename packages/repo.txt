@@ -35,6 +35,7 @@ ttf-jetbrains-mono-nerd
 noto-fonts
 noto-fonts-emoji
 terminus-font
+ttf-dejavu          # DejaVu Sans Mono: the boot menu font
 # --- base a fresh "no desktop" EndeavourOS install does not have (already present = skipped)
 pipewire
 pipewire-alsa
@@ -67,7 +68,7 @@ prismlauncher       # Minecraft (runs on the NVIDIA GPU in the i3 session)
 # --- services and tools used by both sessions
 cliphist
 playerctl
-mpv                 # video player (Intel GPU; "mpv (NVIDIA)" or mpv-nv for the NVIDIA GPU)
+mpv                 # video player (Intel GPU; "mpv (NVIDIA)" in the launcher for the NVIDIA GPU)
 brightnessctl
 libnotify
 xdg-desktop-portal
@@ -79,4 +80,5 @@ nftables
 gamemode
 lib32-gamemode
 pacman-contrib
+zram-generator      # compressed swap in memory (there is no swap partition)
 kbd

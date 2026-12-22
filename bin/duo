@@ -16,7 +16,7 @@
 set -u
 
 SHELL_DIR=/usr/local/share/duo/shell
-RUN="${XDG_RUNTIME_DIR:-/tmp}/duo"
+if [ -n "${XDG_RUNTIME_DIR:-}" ]; then RUN="$XDG_RUNTIME_DIR/duo"; else RUN="$HOME/.local/state/duo/run"; fi   # never a shared folder like /tmp
 CONF="$HOME/.config/duo"
 STATE="$HOME/.local/state/duo"
 QS=$(command -v qs || command -v quickshell || true)
@@ -170,8 +170,11 @@ wallpaper() {
 idle() {
     case "${1:-status}" in
         daemon)
-            exec 9>"$RUN/idle.lock"; flock -n 9 || exit 0
-            if wayland; then
+            exec 9>"$RUN/idle.lock"; flock -w 5 9 || exit 0        # after a toggle, wait for the old one to be gone
+            if wayland && [ -e "$RUN/awake" ]; then
+                # stay awake: no dimming and no idle lock, but sleep (closing the lid) still locks first
+                exec swayidle -w before-sleep "$0 lock"
+            elif wayland; then
                 exec swayidle -w \
                     timeout 290 "$0 dim" resume "$0 undim" \
                     timeout 300 "$0 lock" \
@@ -184,14 +187,15 @@ idle() {
         toggle)
             if [ -e "$RUN/awake" ]; then
                 rm -f "$RUN/awake"
-                if wayland; then pkill -CONT -u "$(id -u)" -x swayidle; else xset s 290 10 +dpms; xset dpms 0 0 330; fi
+                if wayland; then idle_restart; else xset s 290 10 +dpms; xset dpms 0 0 330; fi
             else
                 : > "$RUN/awake"
-                if wayland; then pkill -STOP -u "$(id -u)" -x swayidle; else xset s off -dpms; fi
+                if wayland; then idle_restart; else xset s off -dpms; fi
             fi ;;
         status) [ -e "$RUN/awake" ] && echo awake || echo normal ;;
     esac
 }
+idle_restart() { pkill -u "$(id -u)" -x swayidle; setsid -f "$0" idle daemon >/dev/null 2>&1; }
 dim() { : > "$RUN/dimmed"; brightnessctl -q -s -c backlight set 10% 2>/dev/null; }
 undim() { brightnessctl -q -r -c backlight 2>/dev/null; sleep 0.2; rm -f "$RUN/dimmed"; }
 # X11: xss-lock runs this when idle starts and kills it on any activity (or once the lock is up)

@@ -21,7 +21,7 @@ cleanup() {
         XDG_SESSION_TYPE QT_QPA_PLATFORM GDK_BACKEND SDL_VIDEODRIVER ELECTRON_OZONE_PLATFORM_HINT _JAVA_AWT_WM_NONREPARENTING 2>/dev/null
     systemctl --user stop xdg-desktop-portal.service xdg-desktop-portal-wlr.service xdg-desktop-portal-gtk.service 2>/dev/null
     pkill -u "$(id -u)" -f 'wl-paste --type' 2>/dev/null
-    rm -rf "${XDG_RUNTIME_DIR:-/tmp}/duo"
+    if [ -n "${XDG_RUNTIME_DIR:-}" ]; then rm -rf "$XDG_RUNTIME_DIR/duo"; else rm -rf "$HOME/.local/state/duo/run"; fi
 }
 
 case "${1:-}" in

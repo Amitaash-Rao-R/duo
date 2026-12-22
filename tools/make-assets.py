@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerates the wallpapers and GRUB theme images from the palette. Needs: python cairocffi, numpy, Pillow, opencv (optional).
+"""Regenerates the wallpapers from the palette. Needs: python cairocffi, numpy, Pillow, opencv (optional).
 The generated files are committed, so the installer never needs this."""
 import math, os, random
 import cairocffi as cairo
@@ -109,18 +109,4 @@ wp = os.path.join(OUT, "wallpapers")
 mist(os.path.join(wp, "01-mist.png")); hills(os.path.join(wp, "02-hills.png")); contour(os.path.join(wp, "03-contour.png"))
 dunes(os.path.join(wp, "04-dunes.png")); night(os.path.join(wp, "05-night.png"))
 
-# ---- GRUB: background and the selected-entry box (9-slice, radius 12, accent fill)
-g = os.path.join(OUT, "grub")
-Image.open(os.path.join(wp, "01-mist.png")).point(lambda v: int(v * 0.85)).save(os.path.join(g, "background.png"))
-R = 12
-def slice_png(name, w, h, draw):
-    s = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h); c = cairo.Context(s); draw(c); s.write_to_png(os.path.join(g, name))
-def corner(name, cx, cy):
-    def d(c):
-        c.set_source_rgba(*rgb(ACCENT)); c.move_to(cx, cy); c.arc(cx, cy, R, 0, 2 * math.pi); c.fill()
-    slice_png(name, R, R, d)
-fill = lambda c: (c.set_source_rgba(*rgb(ACCENT)), c.paint())
-corner("select_nw.png", R, R); corner("select_ne.png", 0, R); corner("select_sw.png", R, 0); corner("select_se.png", 0, 0)
-slice_png("select_n.png", 1, R, fill); slice_png("select_s.png", 1, R, fill)
-slice_png("select_w.png", R, 1, fill); slice_png("select_e.png", R, 1, fill); slice_png("select_c.png", 1, 1, fill)
 print("assets written")

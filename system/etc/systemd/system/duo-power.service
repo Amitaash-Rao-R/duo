@@ -8,4 +8,5 @@ Type=oneshot
 ExecStart=/usr/local/bin/duo-power
 
 [Install]
-WantedBy=multi-user.target
+# not multi-user.target: power-profiles-daemon starts after that one, and systemd breaks the loop by skipping this service
+WantedBy=graphical.target

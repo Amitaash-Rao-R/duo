@@ -195,6 +195,25 @@ as_user() { run runuser -u "$TARGET_USER" -- "$@"; }
 pkgs() { grep -vE '^\s*(#|$)' "$REPO/packages/$1" | awk '{print $1}'; }
 installed() { pacman -Qq "$1" >/dev/null 2>&1; }
 
+# build one AUR package as your user, after you have seen its build script (AUR scripts are not checked by Arch)
+aur_build() {
+    local p=$1 b f files=()
+    if [ "$DRY" = 1 ]; then note "[dry-run] would show the AUR build script of $p, ask, then build and install it"; return 0; fi
+    b=$(mktemp -d); chown "$OWN" "$b"
+    as_user git clone --depth 1 "https://aur.archlinux.org/$p.git" "$b/$p"
+    printf '\n  Build script of %s (from the AUR, last change %s):\n\n' "$p" "$(runuser -u "$TARGET_USER" -- git -C "$b/$p" log -1 --format='%cs by %an')"
+    for f in "$b/$p/PKGBUILD" "$b/$p"/*.install; do printf '  --- %s\n' "${f##*/}"; sed 's/^/      /' "$f"; done
+    ask "Build and install $p? Check that source= points to the project's own site" || die "$p is needed (window manager or lock screen). Run the installer again when you are ready."
+    manifest "pkg-installed $p"
+    say "  building $p (it may ask for your password to install build tools)"
+    runuser -u "$TARGET_USER" -- sh -c "cd '$b/$p' && makepkg -s --noconfirm" 2>&1 | tee -a "$LOG" | tail -3
+    files=("$b/$p"/*.pkg.tar.zst)
+    [ ${#files[@]} -gt 0 ] || die "$p did not build (see $LOG)"
+    if [ "$p" = swayfx ] && installed sway; then run pacman -Rdd --noconfirm sway; fi   # swayfx replaces sway
+    run pacman -U --noconfirm "${files[@]}"
+    rm -rf "$b"
+}
+
 # ------------------------------------------------------------------ boot loaders
 # add kernel options to a command line (each only once)
 cmdline_add() {
@@ -226,44 +245,69 @@ esp_automount() {
         rm -f "$tmp"; ok "$mp now mounts on demand"
     done
 }
+# The NVIDIA driver must not be in the initramfs: loading it there held up every boot by several seconds, and the screen
+# runs on the Intel GPU anyway. EndeavourOS writes force_drivers+=" nvidia ... ", and dracut lets that win over
+# omit_drivers in 90-duo.conf, so the names are taken out of those lines. The driver then loads later, from disk.
+dracut_without_nvidia() {
+    local f re='^[[:space:]]*(add|force)_drivers\+?=.*nvidia'
+    for f in "$ROOT/etc/dracut.conf" "$ROOT"/etc/dracut.conf.d/*.conf; do
+        [ -f "$f" ] && grep -qE "$re" "$f" || continue
+        save "$f"
+        if [ "$DRY" = 1 ]; then note "[dry-run] take NVIDIA out of ${f#"$ROOT"}"; continue; fi
+        sed -i -E '/^[[:space:]]*(add|force)_drivers\+?=/ s/\bnvidia([_-][a-z]+)?\b//g' "$f"
+        ok "NVIDIA no longer forced into the initramfs (${f#"$ROOT"})"
+    done
+}
+check_initramfs() {
+    local f n
+    [ "$DRY" = 1 ] && return 0
+    for f in /boot/initramfs-*.img; do
+        n=$(lsinitrd "$f" 2>/dev/null | grep -cE '/nvidia[^/]*\.ko' || true)
+        if [ "$n" = 0 ]; then ok "${f##*/}: $(du -h "$f" | cut -f1), no NVIDIA modules"
+        else warn "${f##*/} still contains NVIDIA modules: boot will be slower. Look in /usr/lib/dracut/dracut.conf.d"; fi
+    done
+}
 boot_grub() {
-    local g="$ROOT/etc/default/grub" cmd f s w t fr fb
+    local g="$ROOT/etc/default/grub" cmd f k
     set_kv "$g" GRUB_TIMEOUT "'2'"
     set_kv "$g" GRUB_TIMEOUT_STYLE menu
-    # one Linux entry instead of "Advanced options" (no submenu, no recovery, no fallback initramfs), plus Windows
+    # one Linux entry instead of "Advanced options" (no submenu, no recovery, no fallback initramfs)
     set_kv "$g" GRUB_DISABLE_SUBMENU "'y'"
     set_kv "$g" GRUB_DISABLE_RECOVERY "'true'"
-    set_kv "$g" GRUB_GFXMODE "1920x1080x32,auto"
-    set_kv "$g" GRUB_THEME '"/boot/grub/themes/duo/theme.txt"'
+    set_kv "$g" GRUB_DISABLE_OS_PROBER true
     set_kv "$g" GRUB_DISABLE_BOOTNEXT true          # no duplicate "EFI BootNext" entries
-    grep -q '^GRUB_BACKGROUND=' "$g" && { save "$g"; [ "$DRY" = 1 ] || sed -i 's/^GRUB_BACKGROUND=/#GRUB_BACKGROUND=/' "$g"; }
+    # plain look: black, white text, GRUB's own menu, in a fixed-width font twice the default size.
+    # It must be fixed-width: GRUB gives every console letter the width of the widest one ("L o a d i n g").
+    set_kv "$g" GRUB_GFXMODE "1920x1080x32,auto"
+    set_kv "$g" GRUB_TERMINAL_OUTPUT gfxterm
+    set_kv "$g" GRUB_FONT /boot/grub/fonts/simple.pf2
+    set_kv "$g" GRUB_COLOR_NORMAL '"white/black"'
+    set_kv "$g" GRUB_COLOR_HIGHLIGHT '"black/white"'
+    for k in GRUB_THEME GRUB_BACKGROUND; do
+        grep -q "^$k=" "$g" || continue
+        save "$g"; [ "$DRY" = 1 ] || sed -i "s/^$k=/#$k=/" "$g"
+    done
     cmd=$(sed -n "s/^GRUB_CMDLINE_LINUX_DEFAULT=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "$g" | tail -1)
     set_kv "$g" GRUB_CMDLINE_LINUX_DEFAULT "'$(cmdline_add "$cmd")'"
-    # GRUB theme: palette images + the UI font rendered for GRUB
-    put_tree "$REPO/theme/grub" "$ROOT/boot/grub/themes/duo"
+    move_aside "$ROOT/boot/grub/themes/duo"
+    # the EndeavourOS installer leaves a fixed Windows entry behind; switch it off once Windows is gone
+    f="$ROOT/etc/grub.d/45_eos_windows"
+    if [ -x "$f" ] && [ -z "$(find "$ROOT/boot/efi" "$ROOT/efi" -maxdepth 4 -iname bootmgfw.efi 2>/dev/null)" ]; then
+        save "$f"; run chmod -x "$f"; ok "old Windows entry switched off"
+    fi
     [ -n "$ROOT" ] && return 0
-    fr=$(fc-match -f '%{file}' 'Atkinson Hyperlegible:style=Regular'); fb=$(fc-match -f '%{file}' 'Atkinson Hyperlegible:style=Bold')
-    case "$fr" in *tkinson*) ;; *) die "Atkinson Hyperlegible font file not found (fc-match gave $fr)";; esac
-    for t in "$fr:20:Regular" "$fr:24:Regular" "$fb:24:Bold"; do
-        IFS=: read -r f s w <<< "$t"
-        save "/boot/grub/themes/duo/duo-$w-$s.pf2"
-        run grub-mkfont -n Duo -s "$s" -o "/boot/grub/themes/duo/duo-$w-$s.pf2" "$f"
-    done
+    run mkdir -p /boot/grub/fonts
+    save /boot/grub/fonts/simple.pf2
+    run grub-mkfont -s 32 -r 0x20-0x7e,0xa0-0xff,0x2013-0x2026,0x2190-0x2193,0x2500-0x257f,0x25b2-0x25c4 \
+        -o /boot/grub/fonts/simple.pf2 /usr/share/fonts/TTF/DejaVuSansMono.ttf
     for f in /boot/initramfs-*-fallback.img; do manifest "fallback-removed"; save "$f"; run rm -f "$f"; done
+    manifest "boot-rebuilt grub"
     run_shown dracut-rebuild
     ok "initramfs rebuilt (host-only, no fallback image, console font included)"
+    check_initramfs
     save /boot/grub/grub.cfg
-    run_shown grub-mkconfig -o /boot/grub/grub.cfg
-    if [ "$DRY" = 0 ]; then
-        grub-script-check /boot/grub/grub.cfg || die "The new GRUB menu failed its syntax check. Restore with --rollback."
-        grep -q "^menuentry '" /boot/grub/grub.cfg || die "The new GRUB menu has no Linux entry. Restore with --rollback."
-        if grep -qi windows "$BK/files/boot/grub/grub.cfg" 2>/dev/null && ! grep -qi windows /boot/grub/grub.cfg; then
-            die "Windows was in the old GRUB menu but is missing from the new one. Restore with --rollback."
-        fi
-        grep -E "^(menuentry|submenu) " /boot/grub/grub.cfg | sed "s/^/      /; s/ --class.*//; s/ {\$//" | tee -a "$LOG"
-    fi
-    manifest "boot-rebuilt grub"
-    ok "GRUB menu: 2 s, one entry per system, themed"
+    run_shown /usr/local/bin/duo-grub
+    ok "GRUB menu: 2 s, plain black, one entry per system"
 }
 # systemd-boot (EndeavourOS default): menu timeout in loader.conf, options in /etc/kernel/cmdline, entries by kernel-install.
 # systemd-boot cannot be themed; it shows Linux, Windows (found on the ESP by itself) and firmware setup.
@@ -334,6 +378,9 @@ install_all() {
         { systemd-analyze 2>/dev/null; systemd-analyze critical-chain 2>/dev/null; } > "$BK/state/boot-before.txt" || true
         free -m > "$BK/state/memory-before.txt" || true
         cp "$LOG" "$BK/state/" 2>/dev/null || true
+        # copies from your home folder: only root may read them
+        mkdir -p "$BK/files" "$BK/moved"
+        chmod 700 "$BKROOT"/*/files "$BKROOT"/*/moved "$LOGDIR"
         manifest "stamp $STAMP"
         manifest "user $TARGET_USER"
     fi
@@ -351,6 +398,8 @@ install_all() {
     [ -f "$ROOT/etc/kernel-install-for-dracut.conf" ] && set_kv "$ROOT/etc/kernel-install-for-dracut.conf" NO_DRACUT_FALLBACK '"true"'
     local want=() new=()
     mapfile -t want < <(pkgs repo.txt)
+    # swayfx replaces sway: asking pacman for sway again would be a conflict and stop a second run
+    if pacman -Qq swayfx >/dev/null 2>&1; then for p in "${!want[@]}"; do [ "${want[$p]}" = sway ] && unset "want[$p]"; done; fi
     if [ "$NVIDIA" = 1 ]; then
         want+=(nvidia-utils lib32-nvidia-utils nvidia-prime)
         if installed nvidia-open || installed nvidia-open-dkms || installed nvidia || installed nvidia-dkms; then :
@@ -364,25 +413,7 @@ install_all() {
     run_shown pacman -Syu --needed --noconfirm "${want[@]}"
     ok "repository packages ready"
     for p in $(pkgs aur.txt); do
-        installed "$p" && continue
-        manifest "pkg-installed $p"
-        if [ "$p" = swayfx ]; then   # replaces sway (same commands, adds rounded corners and shadows)
-            local b; b=$(mktemp -d); chown "$OWN" "$b"
-            as_user git clone --depth 1 "https://aur.archlinux.org/$p.git" "$b/$p"
-            say "  building swayfx (it may ask for your password to install build tools)"
-            runuser -u "$TARGET_USER" -- sh -c "cd '$b/$p' && makepkg -s --noconfirm" 2>&1 | tee -a "$LOG" | tail -3
-            installed sway && run pacman -Rdd --noconfirm sway
-            run pacman -U --noconfirm "$b/$p"/*.pkg.tar.zst
-            rm -rf "$b"
-        elif command -v yay >/dev/null; then
-            as_user yay -S --needed --noconfirm "$p"
-        else   # no AUR helper: build it the plain way (git + makepkg, as your user)
-            local b; b=$(mktemp -d); chown "$OWN" "$b"
-            as_user git clone --depth 1 "https://aur.archlinux.org/$p.git" "$b/$p"
-            run runuser -u "$TARGET_USER" -- sh -c "cd '$b/$p' && makepkg -s --noconfirm"
-            run pacman -U --noconfirm "$b/$p"/*.pkg.tar.zst
-            rm -rf "$b"
-        fi
+        installed "$p" || aur_build "$p"
     done
     ok "AUR packages ready"
 
@@ -395,6 +426,7 @@ install_all() {
     put "$REPO/bin/duo" "$ROOT/usr/local/bin/duo" 755
     put "$REPO/bin/duo-session" "$ROOT/usr/local/bin/duo-session" 755
     put "$REPO/bin/duo-greeter" "$ROOT/usr/local/bin/duo-greeter" 755
+    put "$REPO/bin/duo-grub" "$ROOT/usr/local/bin/duo-grub" 755
     put "$REPO/bin/duo-media-awake" "$ROOT/usr/local/bin/duo-media-awake" 755
     put_tree "$REPO/theme/wallpapers" "$ROOT/usr/local/share/duo/wallpapers"
     put "$REPO/theme/wallpapers/01-mist.png" "$ROOT/usr/local/share/duo/wallpapers/greeter.png"
@@ -428,6 +460,7 @@ EOF
     [ -f "$ROOT/etc/kernel-install-for-dracut.conf" ] && set_kv "$ROOT/etc/kernel-install-for-dracut.conf" NO_DRACUT_FALLBACK '"true"'
     # console: Terminus 22 px bold (readable at 141 PPI), palette colors
     set_kv "$ROOT/etc/vconsole.conf" FONT ter-v22b
+    dracut_without_nvidia
     esp_automount
     [ -z "$ROOT" ] && run journalctl --vacuum-size=100M
     case "$BOOT" in
@@ -454,6 +487,7 @@ EOF
         svc enable NetworkManager.service
         svc enable bluetooth.service
         svc enable duo-power.service
+        run systemctl reenable duo-power.service     # its [Install] target changed: drop the old link
         svc enable duo-vtrgb.service
         svc enable power-profiles-daemon.service
         svc enable upower.service

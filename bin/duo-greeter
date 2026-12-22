@@ -2,8 +2,9 @@
 # duo-greeter — the login screen, started by greetd as the "greeter" user.
 # A minimal sway (Intel GPU only, no XWayland) shows the Quickshell greeter. If that cannot start,
 # the text greeter tuigreet takes over, so you can always log in.
-LOG=/tmp/duo-greeter.log
-FAIL=/tmp/duo-greeter.failed
+DIR=/var/cache/duo-greeter            # private to the greeter user (tmpfiles.d/duo.conf), not the shared /tmp
+LOG=$DIR/greeter.log
+FAIL=$DIR/failed
 rm -f "$FAIL"
 [ -e /dev/dri/igpu ] && export WLR_DRM_DEVICES=/dev/dri/igpu
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway QT_QPA_PLATFORM=wayland
@@ -15,5 +16,5 @@ if command -v sway >/dev/null && command -v qs >/dev/null; then
 fi
 exec tuigreet --time --asterisks --remember --remember-session \
     --sessions /usr/local/share/duo/sessions --xsessions /usr/local/share/duo/xsessions --no-xsession-wrapper \
-    --greeting "duo: Quickshell greeter failed, see $LOG" \
+    --greeting "duo: Quickshell greeter failed, log (as root): $LOG" \
     --theme 'border=blue;text=gray;prompt=blue;time=gray;action=blue;button=yellow;container=black;input=gray'

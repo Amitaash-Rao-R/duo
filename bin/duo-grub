@@ -1,0 +1,20 @@
+#!/bin/bash
+# duo-grub: rebuilds the boot menu safely. Use it instead of "grub-mkconfig" (it calls grub-mkconfig itself).
+#   sudo duo-grub
+# It shortens "EndeavourOS Linux, with Linux linux" to "EndeavourOS Linux", checks the result, and only then replaces
+# the old menu. If anything is wrong, the old menu stays as it is.
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Run with sudo: sudo duo-grub" >&2; exit 1; }
+CFG=/boot/grub/grub.cfg
+NEW=$(mktemp "$CFG.XXXXXX"); trap 'rm -f "$NEW"' EXIT          # same folder, so the final move is one atomic step
+stop() { echo "duo-grub: $1. The old boot menu was kept." >&2; exit 1; }
+
+grub-mkconfig -o "$NEW" || stop "grub-mkconfig failed"
+# only the standard kernel is shortened: with a second kernel (linux-lts) the names must stay different
+sed -i "s/^\(menuentry '[^']*\), with Linux linux'/\1'/" "$NEW"
+grub-script-check "$NEW" || stop "the new menu has a syntax error"
+grep -qE "^menuentry '.*Linux" "$NEW" || stop "the new menu has no Linux entry"
+chmod 600 "$NEW"
+sync "$NEW"
+mv -f "$NEW" "$CFG"
+echo "Boot menu:"; sed -nE "s/^[[:space:]]*(menuentry|submenu) '([^']*)'.*/  \2/p" "$CFG"

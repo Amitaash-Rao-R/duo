@@ -21,6 +21,12 @@ before=$(ls -d /var/backups/duo/*/state/boot-before.txt 2>/dev/null | head -1)
 [ -n "$before" ] && info "before duo: $(head -1 "$before")"
 info "slowest units now:"; systemd-analyze blame 2>/dev/null | grep -v '\.device$' | head -5 | sed 's/^/          /'
 info "boot path:"; systemd-analyze critical-chain 2>/dev/null | sed -n '4,9p' | sed 's/^/          /'
+initrd=$(systemctl show -P InitRDTimestampMonotonic 2>/dev/null); userspace=$(systemctl show -P UserspaceTimestampMonotonic 2>/dev/null)
+if [ "${initrd:-0}" -gt 0 ]; then
+    ms=$(( (userspace - initrd) / 1000 ))
+    if [ $ms -lt 5500 ]; then pass "initramfs stage: ${ms} ms"; else fail "initramfs stage: ${ms} ms (is NVIDIA in it? sudo lsinitrd | grep nvidia)"; fi
+fi
+journalctl -b -q --no-pager 2>/dev/null | grep -q 'Found ordering cycle' && fail "systemd found a loop between services" || pass "no loop between services"
 systemctl --failed --no-legend 2>/dev/null | grep -q . && fail "failed units: $(systemctl --failed --no-legend | awk '{print $2}' | xargs)" || pass "no failed system units"
 
 # ------------------------------------------------------------------ memory, 60 s after login
@@ -83,7 +89,7 @@ info "on $([ $ac = 1 ] && echo AC || echo battery), profile: ${p:-unknown}"
 
 # ------------------------------------------------------------------ look
 head1 "Contrast (WCAG)"
-if python3 "$REPO/tools/contrast.py" > /tmp/duo-contrast.txt; then pass "every palette pair is at least AA ($(tail -1 /tmp/duo-contrast.txt))"; else fail "a palette pair is below AA: see /tmp/duo-contrast.txt"; fi
+if table=$(python3 "$REPO/tools/contrast.py"); then pass "every palette pair is at least AA ($(tail -1 <<< "$table"))"; else fail "a palette pair is below AA (run the command below)"; fi
 info "full table: python3 $REPO/tools/contrast.py"
 
 # ------------------------------------------------------------------ undo
