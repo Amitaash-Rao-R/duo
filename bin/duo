@@ -74,6 +74,7 @@ helpers() {
     setsid -f duo-media-awake >/dev/null 2>&1
     setsid -f duo-usb >/dev/null 2>&1
     setsid -f "$0" night run >/dev/null 2>&1
+    setsid -f "$0" hdmi-watch >/dev/null 2>&1
     setsid -f "$0" look >/dev/null 2>&1
     setsid -f "$0" shell >/dev/null 2>&1
 }
@@ -82,7 +83,8 @@ helpers() {
 reload() {
     [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] || { echo "No desktop is running here: the changes apply at your next login."; return 0; }
     local u; u=$(id -u)
-    pkill -u "$u" -f 'bin/duo (shell|idle daemon|idle-sleep)$'
+    pkill -u "$u" -f 'bin/duo (shell|idle daemon|idle-sleep|hdmi-watch)$'
+    pkill -u "$u" -f 'i3-msg -t subscribe -m ..output'
     pkill -u "$u" -f 'bin/(duo-media-awake|duo-usb)$'
     pkill -u "$u" -f 'udevadm monitor --udev --property'
     pkill -u "$u" -x 'swayidle|xss-lock|gammastep'
@@ -332,6 +334,21 @@ fan() {
 gpu_state() { [ -r "$NV/power/runtime_status" ] && { [ "$(cat "$NV/power/runtime_status")" = suspended ] && echo asleep || echo active; }; }
 # X11 names of connected screens other than the built-in one
 ext_outputs() { xrandr -q 2>/dev/null | awk '$2 == "connected" && $1 !~ /^eDP/ { print $1 }'; }
+# external outputs that still show a picture area, plugged in or not; with "gone": only the unplugged ones
+ext_active() { xrandr -q 2>/dev/null | awk -v gone="${1:-}" '$1 !~ /^eDP/ && / (dis)?connected (primary )?[0-9]+x[0-9]+\+/ && (gone == "" || $2 == "disconnected") { print $1 }'; }
+# i3: when a screen is unplugged, X keeps its area and the windows on it. Switch it off, and i3 moves them to the laptop.
+hdmi_watch() {
+    wayland && return 0
+    exec 4>"$RUN/hdmi.lock"; flock -w 5 4 || return 0
+    local o ext
+    while read -r _; do
+        while read -r -t 2 _; do :; done          # TVs drop out for a moment when they wake or change input: let it settle
+        mapfile -t ext < <(ext_active gone)
+        [ ${#ext[@]} -gt 0 ] || continue
+        for o in "${ext[@]}"; do xrandr --output "$o" --off; done
+        say "Screen unplugged" "Its windows are on the laptop screen now"
+    done < <(exec i3-msg -t subscribe -m '["output"]' 4>&- 2>/dev/null)
+}
 hdmi() {
     local ext o
     case "${1:-status}" in
@@ -348,7 +365,7 @@ hdmi() {
         off)
             if wayland; then rm -f "$CONF/hdmi"; say "HDMI turns off at your next login" ""
             else
-                mapfile -t ext < <(ext_outputs)
+                mapfile -t ext < <(ext_active)
                 for o in "${ext[@]}"; do xrandr --output "$o" --off; done
                 say "HDMI off"
             fi ;;
@@ -442,6 +459,7 @@ case "${1:-}" in
     wallpaper) shift; wallpaper "$@" ;;
     idle) idle "${2:-status}" ;;
     look) look ;;
+    hdmi-watch) hdmi_watch ;;
     idle-sleep) idle_sleep ;;
     suspend) suspend ;;
     reload) reload ;;

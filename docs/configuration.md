@@ -64,7 +64,7 @@ The keybinds call this, and it works the same in both sessions. `duo help` print
 | `duo wallpaper next` / `set FILE` | changes the wallpaper |
 | `duo night toggle` | night light on or off |
 | `duo idle toggle` | stay awake on or off |
-| `duo hdmi on` / `off` | external screen: at once in i3, at the next login in Sway |
+| `duo hdmi on` / `off` | external screen: at once in i3, at the next login in Sway. In i3, unplugging moves its windows back to the laptop |
 | `duo fan toggle` | HP fan at full speed or automatic |
 | `duo ram` | memory in use and the biggest processes |
 | `duo status` | WARP, NVIDIA and night light state |
