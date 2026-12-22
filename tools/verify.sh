@@ -24,7 +24,7 @@ info "boot path:"; systemd-analyze critical-chain 2>/dev/null | sed -n '4,9p' | 
 initrd=$(systemctl show -P InitRDTimestampMonotonic 2>/dev/null); userspace=$(systemctl show -P UserspaceTimestampMonotonic 2>/dev/null)
 if [ "${initrd:-0}" -gt 0 ]; then
     ms=$(( (userspace - initrd) / 1000 ))
-    if [ $ms -lt 5500 ]; then pass "initramfs stage: ${ms} ms"; else fail "initramfs stage: ${ms} ms (is NVIDIA in it? sudo lsinitrd | grep nvidia)"; fi
+    if [ $ms -lt 3000 ]; then pass "initramfs stage: ${ms} ms"; else fail "initramfs stage: ${ms} ms (is a graphics driver in it? sudo lsinitrd /boot/initramfs-linux.img | grep -E 'nvidia|i915')"; fi
 fi
 journalctl -b -q --no-pager 2>/dev/null | grep -q 'Found ordering cycle' && fail "systemd found a loop between services" || pass "no loop between services"
 systemctl --failed --no-legend 2>/dev/null | grep -q . && fail "failed units: $(systemctl --failed --no-legend | awk '{print $2}' | xargs)" || pass "no failed system units"
@@ -37,6 +37,8 @@ if [ "$S" != none ] && [ "${1:-}" != "--no-wait" ]; then
 fi
 used=$(free -m | awk '/^Mem:/ {print $3}')
 if [ "$used" -lt 800 ]; then pass "free -m used: ${used} MB"; else fail "free -m used: ${used} MB (close browsers and other apps, then run again)"; fi
+info "$(awk '{ v[$1] = $2 / 1024 } END { d = v["MemTotal:"] - v["MemFree:"] - v["Buffers:"] - v["Cached:"] - v["AnonPages:"] - v["Slab:"] - v["KernelStack:"] - v["PageTables:"] - v["VmallocUsed:"] - v["Percpu:"]
+    printf "programs %d MB, shared + graphics buffers %d MB, kernel %d MB, held by drivers about %d MB", v["AnonPages:"], v["Shmem:"], v["Slab:"] + v["KernelStack:"] + v["PageTables:"] + v["VmallocUsed:"] + v["Percpu:"], d }' /proc/meminfo)"
 q=$(pgrep -u "$USER" -f 'qs -p /usr/local/share/duo/shell' | head -1)
 if [ -n "$q" ]; then
     rss=$(awk '/^VmRSS/ {print int($2/1024)}' /proc/"$q"/status); anon=$(awk '/^RssAnon/ {print int($2/1024)}' /proc/"$q"/status)

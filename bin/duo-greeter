@@ -6,13 +6,25 @@ DIR=/var/cache/duo-greeter            # private to the greeter user (tmpfiles.d/
 LOG=$DIR/greeter.log
 FAIL=$DIR/failed
 rm -f "$FAIL"
+# the Intel driver loads while the system starts: wait for it (at most 15 s), or sway would pick the NVIDIA GPU
+IGPU=/sys/bus/pci/devices/0000:00:02.0
+if [ -e "$IGPU" ]; then
+    n=0; while { [ ! -e /dev/dri/igpu ] || [ ! -e "$IGPU/drm" ]; } && [ $n -lt 150 ]; do sleep 0.1; n=$((n + 1)); done
+fi
 [ -e /dev/dri/igpu ] && export WLR_DRM_DEVICES=/dev/dri/igpu
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway QT_QPA_PLATFORM=wayland
 export XCURSOR_THEME=Adwaita XCURSOR_SIZE=24 QSG_RENDER_LOOP=basic QS_DISABLE_CRASH_HANDLER=1
 if command -v sway >/dev/null && command -v qs >/dev/null; then
-    sway --config /etc/greetd/duo-sway.conf > "$LOG" 2>&1
-    rc=$?
-    [ $rc -eq 0 ] && [ ! -e "$FAIL" ] && exit 0
+    # a screen that is not quite ready makes sway stop at once: try again before falling back to text
+    : > "$LOG"
+    for try in 1 2 3; do
+        echo "== try $try" >> "$LOG"
+        sway --config /etc/greetd/duo-sway.conf >> "$LOG" 2>&1
+        rc=$?
+        [ $rc -eq 0 ] && [ ! -e "$FAIL" ] && exit 0
+        [ -e "$FAIL" ] && break          # sway was fine, the Quickshell login crashed
+        sleep 1
+    done
 fi
 exec tuigreet --time --asterisks --remember --remember-session \
     --sessions /usr/local/share/duo/sessions --xsessions /usr/local/share/duo/xsessions --no-xsession-wrapper \

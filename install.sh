@@ -245,26 +245,28 @@ esp_automount() {
         rm -f "$tmp"; ok "$mp now mounts on demand"
     done
 }
-# The NVIDIA driver must not be in the initramfs: loading it there held up every boot by several seconds, and the screen
-# runs on the Intel GPU anyway. EndeavourOS writes force_drivers+=" nvidia ... ", and dracut lets that win over
-# omit_drivers in 90-duo.conf, so the names are taken out of those lines. The driver then loads later, from disk.
-dracut_without_nvidia() {
-    local f re='^[[:space:]]*(add|force)_drivers\+?=.*nvidia'
+# No graphics driver in the initramfs. The start waits there until each one is ready: NVIDIA took about 1.6 s, and Intel takes
+# over 5 s on this laptop (it waits for a second built-in screen that does not exist). Loaded from disk instead, they get
+# ready while the rest starts; the firmware's own screen mode shows the console meanwhile, and duo-greeter waits for Intel.
+# EndeavourOS writes force_drivers+=" i915 " and " nvidia ... ", and dracut lets that win over omit_drivers in
+# 90-duo.conf, so the names are taken out of those lines.
+dracut_without_gpu() {
+    local f re='^[[:space:]]*(add|force)_drivers\+?=.*\b(nvidia|i915|xe)\b'
     for f in "$ROOT/etc/dracut.conf" "$ROOT"/etc/dracut.conf.d/*.conf; do
         [ -f "$f" ] && grep -qE "$re" "$f" || continue
         save "$f"
-        if [ "$DRY" = 1 ]; then note "[dry-run] take NVIDIA out of ${f#"$ROOT"}"; continue; fi
-        sed -i -E '/^[[:space:]]*(add|force)_drivers\+?=/ s/\bnvidia([_-][a-z]+)?\b//g' "$f"
-        ok "NVIDIA no longer forced into the initramfs (${f#"$ROOT"})"
+        if [ "$DRY" = 1 ]; then note "[dry-run] take the graphics drivers out of ${f#"$ROOT"}"; continue; fi
+        sed -i -E '/^[[:space:]]*(add|force)_drivers\+?=/ s/\b(nvidia([_-][a-z]+)?|i915|xe)\b//g' "$f"
+        ok "graphics driver no longer forced into the initramfs (${f#"$ROOT"})"
     done
 }
 check_initramfs() {
     local f n
     [ "$DRY" = 1 ] && return 0
     for f in /boot/initramfs-*.img; do
-        n=$(lsinitrd "$f" 2>/dev/null | grep -cE '/nvidia[^/]*\.ko' || true)
-        if [ "$n" = 0 ]; then ok "${f##*/}: $(du -h "$f" | cut -f1), no NVIDIA modules"
-        else warn "${f##*/} still contains NVIDIA modules: boot will be slower. Look in /usr/lib/dracut/dracut.conf.d"; fi
+        n=$(lsinitrd "$f" 2>/dev/null | grep -cE '/(nvidia(-[a-z]+)?|i915|xe)\.ko' || true)
+        if [ "$n" = 0 ]; then ok "${f##*/}: $(du -h "$f" | cut -f1), no graphics drivers"
+        else warn "${f##*/} still contains a graphics driver: boot will be slower. Look in /usr/lib/dracut/dracut.conf.d"; fi
     done
 }
 boot_grub() {
@@ -460,7 +462,7 @@ EOF
     [ -f "$ROOT/etc/kernel-install-for-dracut.conf" ] && set_kv "$ROOT/etc/kernel-install-for-dracut.conf" NO_DRACUT_FALLBACK '"true"'
     # console: Terminus 22 px bold (readable at 141 PPI), palette colors
     set_kv "$ROOT/etc/vconsole.conf" FONT ter-v22b
-    dracut_without_nvidia
+    dracut_without_gpu
     esp_automount
     [ -z "$ROOT" ] && run journalctl --vacuum-size=100M
     case "$BOOT" in

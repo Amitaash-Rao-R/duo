@@ -200,7 +200,7 @@ Before: 12.97 s (firmware 5.3 + loader 1.7 + kernel 0.5 + initrd 1.4 + userspace
 Changes: GRUB menu 2 s (pressing Enter skips it), `/boot/efi` mounts on first use (was 1.1 s on the boot path),
 docker/containerd/libvirt/WARP/firewalld no longer start at boot (docker was 0.9 s on the boot path), no fallback
 initramfs, journal capped at 100 MB, `quiet`, zswap off (zram is already used). NetworkManager-wait-online stays off.
-The NVIDIA driver is kept out of the initramfs: EndeavourOS forces it in, which held up every boot by more than 4 seconds.
+The graphics drivers are kept out of the initramfs: EndeavourOS forces them in, and the start waited about 5 s for Intel and 1.6 s for NVIDIA. They now load while the rest starts.
 Expected userspace ≈ 2 s. Firmware time is the BIOS and cannot be changed from Linux.
 
 ## Memory

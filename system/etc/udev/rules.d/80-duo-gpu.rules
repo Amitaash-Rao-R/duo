@@ -1,6 +1,8 @@
-# Stable names for the two GPUs. sway's WLR_DRM_DEVICES cannot use /dev/dri/by-path names (they contain colons).
-SUBSYSTEM=="drm", KERNEL=="card[0-9]*", KERNELS=="0000:00:02.0", SYMLINK+="dri/igpu"
-SUBSYSTEM=="drm", KERNEL=="card[0-9]*", KERNELS=="0000:01:00.0", SYMLINK+="dri/dgpu"
+# Stable names for the two GPUs. The path must be ".../drm/cardN" directly under the GPU: the temporary firmware screen
+# (simpledrm) also sits below the Intel GPU, as ".../simple-framebuffer.0/drm/card0", and vanishes when i915 is ready.
+# sway's WLR_DRM_DEVICES cannot use /dev/dri/by-path names (they contain colons).
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*", DEVPATH=="*/0000:00:02.0/drm/card*", SYMLINK+="dri/igpu"
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*", DEVPATH=="*/0000:01:00.0/drm/card*", SYMLINK+="dri/dgpu"
 
 # NVIDIA runtime power management (rules from NVIDIA's README): VGA and audio functions may suspend when idle.
 ACTION=="bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x030000", TEST=="power/control", ATTR{power/control}="auto"
