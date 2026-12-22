@@ -450,6 +450,7 @@ install_all() {
     mapfile -t want < <(pkgs repo.txt)
     # swayfx replaces sway: asking pacman for sway again would be a conflict and stop a second run
     if pacman -Qq swayfx >/dev/null 2>&1; then for p in "${!want[@]}"; do [ "${want[$p]}" = sway ] && unset "want[$p]"; done; fi
+    if pacman -Qq libreoffice-fresh >/dev/null 2>&1; then for p in "${!want[@]}"; do [ "${want[$p]}" = libreoffice-still ] && unset "want[$p]"; done; fi
     if [ "$NVIDIA" = 1 ]; then
         want+=(nvidia-utils lib32-nvidia-utils nvidia-prime)
         if installed nvidia-open || installed nvidia-open-dkms || installed nvidia || installed nvidia-dkms; then :
@@ -672,6 +673,7 @@ quick_packages() {
     local p new=()
     for p in $(pkgs repo.txt); do
         if [ "$p" = sway ] && installed swayfx; then continue; fi
+        if [ "$p" = libreoffice-still ] && installed libreoffice-fresh; then continue; fi
         installed "$p" || new+=("$p")
     done
     [ ${#new[@]} -gt 0 ] || { ok "nothing new to install"; return 0; }

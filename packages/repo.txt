@@ -62,6 +62,12 @@ gvfs
 udisks2             # opens USB sticks when plugged in (duo-usb)
 file-roller
 firefox
+# default apps for your files (which app opens what: system/usr/local/share/applications/mimeapps.list)
+loupe               # photos
+papers              # PDF, comics, DjVu
+amberol             # music
+gnome-text-editor   # text and code
+libreoffice-still   # Word, Excel, PowerPoint (the stable branch; skipped if libreoffice-fresh is installed)
 pavucontrol
 xdg-utils
 git
