@@ -3,10 +3,11 @@ import Quickshell
 import Quickshell.Wayland
 import qs.core
 import qs.services
-import qs.ui
 
 // Wayland (sway): one layer-shell surface per monitor holds the bar and its panels.
 // It is only bar-sized at rest, and covers the screen while a panel is open.
+// It always stays below fullscreen windows, so sway hides it there. Nothing in it may change then: a hidden surface gets no
+// frames, and would show the change later, as a flash. Panels opened in fullscreen come from FullDrops instead.
 PanelWindow {
     id: win
     required property var modelData
@@ -20,12 +21,12 @@ PanelWindow {
     exclusiveZone: barH
     implicitHeight: drops.busy ? modelData.height : barH + Settings.gap
     WlrLayershell.namespace: "duo"
-    WlrLayershell.layer: drops.busy || full ? WlrLayer.Overlay : WlrLayer.Top
+    WlrLayershell.layer: drops.busy ? WlrLayer.Overlay : WlrLayer.Top
     WlrLayershell.keyboardFocus: drops.typing ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     mask: drops.typing ? null : resting
     Region {
         id: resting
-        regions: [Region { item: win.full ? null : strip }, Region { item: drops.rightBlob.height > 0.5 ? drops.rightBlob : null }]
+        regions: [Region { item: strip }, Region { item: drops.rightBlob.height > 0.5 ? drops.rightBlob : null }]
     }
 
     MouseArea { anchors.fill: parent; enabled: drops.open; acceptedButtons: Qt.AllButtons; onPressed: UI.close() }
@@ -40,15 +41,13 @@ PanelWindow {
             mon: win.mon
             width: parent.width
             lit: drops.open && UI.onCenter
-            y: win.full ? -height - Settings.gap - 24 : 0
-            Behavior on y { Anim { len: 300 } }
         }
         Drops {
             id: drops
             anchors.fill: parent
             mon: win.mon
-            full: win.full
-            edgeY: Math.max(0, strip.y + win.barH)
+            live: !win.full
+            edgeY: win.barH
             clockWidth: strip.clockWidth
             statusWidth: strip.statusWidth
             maxHeight: win.modelData.height - win.barH - 40

@@ -17,6 +17,7 @@ ShellRoot {
     LazyLoader { active: Sys.wayland; Scope {
         Variants { model: Quickshell.screens; Wallpaper {} }
         Variants { model: Quickshell.screens; TopBar {} }
+        FullDrops {}
         OsdIsland {}
     } }
     LazyLoader { id: waylandExtras; active: Sys.wayland; Scope {

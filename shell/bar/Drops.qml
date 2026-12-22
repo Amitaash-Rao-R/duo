@@ -10,17 +10,18 @@ FocusScope {
     id: root
     property string mon: ""
     property bool full: false                // a fullscreen window is up: no toasts
+    property bool live: true                 // off: shows nothing (another surface does it, see FullDrops)
     property real edgeY: 0                   // where the bar's lower edge is, in this item
     property real clockWidth: 200
     property real statusWidth: 200
     property real maxHeight: 900
 
     readonly property bool here: UI.screen === mon
-    readonly property bool open: here && UI.panel !== ""
+    readonly property bool open: live && here && UI.panel !== ""
     readonly property bool focusedHere: Wm.focusedMonitor === mon || Wm.focusedMonitor === ""
-    readonly property string view: Auth.active && focusedHere ? "auth"
+    readonly property string view: live && Auth.active && focusedHere ? "auth"
         : open && UI.onCenter ? UI.panel
-        : !open && !full && Notifs.current && focusedHere ? "toast" : ""
+        : live && !open && !full && Notifs.current && focusedHere ? "toast" : ""
     readonly property bool typing: view === "auth" || open
     readonly property bool busy: typing || view !== "" || center.height > 0.5 || right.height > 0.5
     readonly property alias rightBlob: right
@@ -41,7 +42,7 @@ FocusScope {
         width: cw.value
         height: ch.value
         Spring { id: cw; to: center.cur ? center.cur.w : root.clockWidth }
-        Spring { id: ch; to: center.cur ? center.cur.h : 0 }
+        Spring { id: ch; overshoot: 24; to: center.cur ? center.cur.h : 0 }
         visible: height > 0.5
         radius: Math.min(26, Math.max(height, 1) / 2.4)
         ear: Settings.gap
@@ -65,7 +66,7 @@ FocusScope {
         width: rw.value
         height: rh.value
         Spring { id: rw; to: right.grown ? right.cur.w : root.statusWidth }
-        Spring { id: rh; to: right.grown ? Math.min(root.maxHeight, right.cur.h) : 0 }
+        Spring { id: rh; overshoot: 24; to: right.grown ? Math.min(root.maxHeight, right.cur.h) : 0 }
         visible: height > 0.5
         radius: 26; ear: Settings.gap; lift: 1
         HoverHandler { id: hov }

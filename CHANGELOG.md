@@ -4,6 +4,8 @@ I list what changed for the person using duo. The commit history has the details
 
 ## Unreleased
 
+- The bar no longer flashes in fullscreen the first time the volume or brightness changes in Sway.
+- Panels close cleanly: the thin rim fades out first, and the last pixels no longer creep.
 - In i3, unplugging an external screen moves its windows back to the laptop, and `duo hdmi off` works after unplugging too.
 - Removed unused code and icons, and tidied comments and formatting. Nothing looks or behaves differently.
 

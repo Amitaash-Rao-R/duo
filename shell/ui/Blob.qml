@@ -15,6 +15,7 @@ Item {
     readonly property bool atRight: edge === "right"
     readonly property real r: Math.max(0.1, Math.min(radius, height / 2, width / 2))
     readonly property real e: Math.max(0.1, Math.min(ear, height / 2))
+    readonly property real rim: Settings.frosted ? 0.16 * Math.max(0, Math.min(1, (height - 40) / 60)) : 0     // gone before the panel has closed
 
     RectangularShadow {
         visible: !Settings.frosted      // the blur would smudge a soft shadow; a thin rim marks the edge instead
@@ -30,8 +31,8 @@ Item {
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
             fillColor: Theme.bg
-            strokeColor: Settings.frosted ? Theme.alpha(Theme.text, 0.16) : "transparent"
-            strokeWidth: Settings.frosted ? 1 : -1
+            strokeColor: root.rim > 0 ? Theme.alpha(Theme.text, root.rim) : "transparent"
+            strokeWidth: root.rim > 0 ? 1 : -1
             startX: root.atLeft ? 0 : -root.e
             startY: 0
             // left side
