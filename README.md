@@ -231,6 +231,7 @@ No polybar/eww fallback was needed.
 - Update: `duo update` gets the newest version from GitHub and applies it to the running session (no reboot, windows stay open);
   `duo update FILE.patch` adds a patch instead. It says so if a part needs the full `sudo ./install.sh` and a reboot. Files you edited in `~/.config` stay yours; if duo's version changed too, it is saved
   next to yours as `NAME.duo-new`. `--reset-config` goes back to duo's versions (yours are backed up).
+- Frosted bar and panels (sway only): `frostedPanels` in `shell.json`, `false` for solid ones.
 - Night light: warmer colors from `nightFrom` to `nightTo` (`shell.json`, `nightWarmth` 4500 = warm, 6500 = off), with a switch in Super+X.
   New times apply after `duo reload`.
 - Trackpad (sway): three fingers left/right = workspace, up = launcher, down = calendar and notifications.

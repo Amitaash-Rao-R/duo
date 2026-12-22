@@ -17,6 +17,7 @@ Item {
     readonly property real e: Math.max(0.1, Math.min(ear, height / 2))
 
     RectangularShadow {
+        visible: !Settings.frosted      // the blur would smudge a soft shadow; a thin rim marks the edge instead
         anchors.fill: parent
         anchors.topMargin: -root.r
         offset.y: 3 + 9 * root.lift
@@ -29,8 +30,8 @@ Item {
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
             fillColor: Theme.bg
-            strokeColor: "transparent"
-            strokeWidth: 0
+            strokeColor: Settings.frosted ? Theme.alpha(Theme.text, 0.16) : "transparent"
+            strokeWidth: Settings.frosted ? 1 : -1
             startX: root.atLeft ? 0 : -root.e
             startY: 0
             // left side
@@ -43,7 +44,7 @@ Item {
             PathArc { x: root.width; y: root.atRight ? root.height + root.e : root.height - root.r; radiusX: root.atRight ? root.e : root.r; radiusY: radiusX; direction: root.atRight ? PathArc.Clockwise : PathArc.Counterclockwise }
             PathLine { x: root.width; y: root.atRight ? 0 : root.e }
             PathArc { x: root.atRight ? root.width : root.width + root.e; y: 0; radiusX: root.atRight ? 0 : root.e; radiusY: radiusX }
-            PathLine { x: root.atLeft ? 0 : -root.e; y: 0 }
+            // not closed: the fill closes itself, and the rim stays off the edge where it meets the bar
         }
     }
     Item { id: inner; anchors.fill: parent; clip: true }

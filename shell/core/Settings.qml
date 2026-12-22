@@ -14,6 +14,7 @@ Singleton {
     readonly property int osdMs: Math.max(500, a.osdMs)
     readonly property bool showTitle: a.showTitle
     readonly property string wallpaperDir: (a.wallpaperDir || "~/Pictures/Wallpapers").replace(/^~(?=\/|$)/, Quickshell.env("HOME"))
+    readonly property bool frosted: a.frostedPanels && (Quickshell.env("WAYLAND_DISPLAY") || "") !== ""     // SwayFX blurs what is behind; i3 stays solid
     readonly property string nightFrom: a.nightFrom
     readonly property string nightTo: a.nightTo
     readonly property string terminal: a.terminal || "alacritty"
@@ -37,6 +38,7 @@ Singleton {
             property int osdMs: 1500
             property bool showTitle: true
             property string wallpaperDir: "~/Pictures/Wallpapers"
+            property bool frostedPanels: true
             property string nightFrom: "19:30"
             property string nightTo: "07:00"
             property string terminal: "alacritty"

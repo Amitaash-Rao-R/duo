@@ -41,7 +41,7 @@ Scope {
         color: "transparent"
         // a toast must not block the screen: show and catch only the panel area (with room for its shadow)
         mask: drops.typing ? null : toastArea
-        Region { id: toastArea; x: drops.centerBlob.x - 60; y: 0; width: drops.centerBlob.width + 120; height: drops.centerBlob.height + 70 }
+        Region { id: toastArea; x: drops.rightBlob.x - 60; y: 0; width: drops.rightBlob.width + 60; height: drops.rightBlob.height + 70 }
 
         MouseArea { anchors.fill: parent; enabled: drops.open; acceptedButtons: Qt.AllButtons; onPressed: UI.close() }
         Drops {

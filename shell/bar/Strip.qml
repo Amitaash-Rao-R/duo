@@ -16,6 +16,7 @@ Item {
     implicitHeight: barH
 
     RectangularShadow {
+        visible: !Settings.frosted      // a soft shadow would be blurred too, as a smudge
         width: parent.width; height: bar.barH
         offset.y: 2; blur: 14; spread: -2
         color: Qt.rgba(0, 0, 0, 0.30)

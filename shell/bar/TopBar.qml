@@ -25,11 +25,16 @@ PanelWindow {
     mask: drops.typing ? null : resting
     Region {
         id: resting
-        regions: [Region { item: win.full ? null : strip }, Region { item: drops.centerBlob.height > 0.5 ? drops.centerBlob : null }]
+        regions: [Region { item: win.full ? null : strip }, Region { item: drops.rightBlob.height > 0.5 ? drops.rightBlob : null }]
     }
 
     MouseArea { anchors.fill: parent; enabled: drops.open; acceptedButtons: Qt.AllButtons; onPressed: UI.close() }
 
+    // Frosted: bar and panels are drawn solid, then made see-through as one picture, so nothing shows twice where they overlap.
+    Item {
+    anchors.fill: parent
+    layer.enabled: Settings.frosted
+    opacity: Settings.frosted ? 0.9 : 1
     Strip {
         id: strip
         mon: win.mon
@@ -47,5 +52,6 @@ PanelWindow {
         clockWidth: strip.clockWidth
         statusWidth: strip.statusWidth
         maxHeight: win.modelData.height - win.barH - 40
+    }
     }
 }

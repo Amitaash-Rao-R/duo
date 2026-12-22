@@ -1,6 +1,7 @@
 {
     "barHeight": 52,
     "animationSpeed": 1.5,
+    "frostedPanels": true,
     "clockFormat": "HH:mm",
     "dateFormat": "ddd d MMM",
     "toastMs": 5000,

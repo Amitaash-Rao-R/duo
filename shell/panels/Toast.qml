@@ -15,7 +15,7 @@ Item {
     readonly property var acts: n ? n.actions.filter(a => a.identifier !== "default" && a.text) : []
     onHoveredChanged: Notifs.hold = hovered
     Component.onDestruction: Notifs.hold = false
-    implicitWidth: 500
+    implicitWidth: 460
     implicitHeight: Math.max(88, col.implicitHeight + 40)
 
     MouseArea {

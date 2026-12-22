@@ -49,6 +49,11 @@ smart_corner_radius off
 shadows enable
 shadow_blur_radius 18
 shadow_color #00000066
+# frosted bar and panels: blur what is behind them (the shell makes them see-through; "frostedPanels" in shell.json)
+layer_effects "duo" {
+    blur enable;
+    blur_ignore_transparent enable;
+}
 
 # windows glide when they move or change size (SwayFX 0.6 and newer; older versions ignore this line)
 exec_always swaymsg -q animation_duration_ms 110
