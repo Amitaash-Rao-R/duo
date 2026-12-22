@@ -8,6 +8,7 @@
 #   duo wallpaper next|set FILE|apply
 #   duo vol-up|vol-down|vol-mute|mic-mute|bri-up|bri-down
 #   duo idle toggle|status           stay-awake switch
+#   duo night toggle|status          warmer colors in the evening
 #   duo suspend                      lock first, then sleep (never sleeps unlocked)
 #   duo fan toggle|status            HP fan full speed / automatic
 #   duo hdmi on|off|status           external HDMI (wired to the NVIDIA GPU)
@@ -63,6 +64,7 @@ helpers() {
     setsid -f "$0" idle daemon >/dev/null 2>&1
     setsid -f duo-media-awake >/dev/null 2>&1
     setsid -f duo-usb >/dev/null 2>&1
+    setsid -f "$0" night run >/dev/null 2>&1
     setsid -f "$0" look >/dev/null 2>&1
     setsid -f "$0" shell >/dev/null 2>&1
 }
@@ -74,7 +76,7 @@ reload() {
     pkill -u "$u" -f 'bin/duo (shell|idle daemon|idle-sleep)$'
     pkill -u "$u" -f 'bin/(duo-media-awake|duo-usb)$'
     pkill -u "$u" -f 'udevadm monitor --udev --property'
-    pkill -u "$u" -x 'swayidle|xss-lock'
+    pkill -u "$u" -x 'swayidle|xss-lock|gammastep'
     wayland && swaymsg '[all] inhibit_idle none' >/dev/null 2>&1      # the media helper sets this again by itself
     sleep 1
     wm_msg reload >/dev/null 2>&1 || echo "The window manager could not re-read its settings."
@@ -361,7 +363,40 @@ warp() {
     esac
 }
 
+# ---------------------------------------------------------------- night light: warmer colors between two times (shell.json)
+setting() { sed -n "s/.*\"$1\" *: *\"\{0,1\}\([^\",}]*\).*/\1/p" "$CONF/shell.json" 2>/dev/null | head -1; }
+night() {
+    case "${1:-status}" in
+        status) [ -e "$STATE/night-off" ] && echo off || echo on ;;
+        toggle)
+            if [ -e "$STATE/night-off" ]; then rm -f "$STATE/night-off"; setsid -f "$0" night run >/dev/null 2>&1
+            else : > "$STATE/night-off"; pkill -u "$(id -u)" -x gammastep; fi ;;       # it gives the normal colors back as it leaves
+        run)
+            pkill -u "$(id -u)" -x gammastep && sleep 1
+            [ -e "$STATE/night-off" ] || ! command -v gammastep >/dev/null && return 0
+            local from to warm
+            from=$(setting nightFrom); to=$(setting nightTo); warm=$(setting nightWarmth)
+            from=$(date -d "${from:-19:30}" +%H:%M 2>/dev/null) || from=19:30
+            to=$(date -d "${to:-07:00}" +%H:%M 2>/dev/null) || to=07:00
+            case "$warm" in [1-6][0-9][0-9][0-9]) ;; *) warm=4500 ;; esac
+            # both changes fade over half an hour, so you do not notice them happening
+            printf '[general]\ntemp-day=6500\ntemp-night=%s\nfade=1\nadjustment-method=%s\ndusk-time=%s-%s\ndawn-time=%s-%s\n' "$warm" \
+                "$(wayland && echo wayland || echo randr)" "$from" "$(date -d "$from today + 30 minutes" +%H:%M)" "$(date -d "$to today - 30 minutes" +%H:%M)" "$to" > "$RUN/night.conf"
+            exec gammastep -c "$RUN/night.conf" ;;
+    esac
+}
+
 # ---------------------------------------------------------------- media keys (the shell sees the change and shows it)
+# brightness in steps of 5 %, but 1 % once it is dim, where 5 % is a big jump. Never below 1 %.
+bri() {
+    local cur max pct step=5
+    cur=$(brightnessctl -c backlight get 2>/dev/null) && max=$(brightnessctl -c backlight max 2>/dev/null) || return 0
+    pct=$(( (cur * 100 + max / 2) / max ))
+    if [ "$pct" -lt 10 ] || { [ "$1" = - ] && [ "$pct" -le 10 ]; }; then step=1; fi
+    if [ "$1" = + ]; then pct=$((pct + step)); else pct=$((pct - step)); fi
+    [ $pct -lt 1 ] && pct=1; [ $pct -gt 100 ] && pct=100
+    brightnessctl -q -c backlight set "$pct%"
+}
 media() {
     case "$1" in
         vol-up)   wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+
@@ -369,8 +404,8 @@ media() {
         vol-down) wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- ;;
         vol-mute) wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle ;;
         mic-mute) wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle ;;
-        bri-up)   brightnessctl -q -c backlight set 5%+ ;;
-        bri-down) brightnessctl -q -c backlight --min-value="$(( $(brightnessctl -c backlight max 2>/dev/null || echo 100) / 100 ))" set 5%- ;;   # stops at 1 %, like the slider
+        bri-up)   bri + ;;
+        bri-down) bri - ;;
     esac
 }
 
@@ -409,8 +444,9 @@ case "${1:-}" in
     fan) fan "${2:-status}" ;;
     hdmi) hdmi "${2:-status}" ;;
     warp) warp "${2:-status}" ;;
-    status) echo "warp=$(warp status)"; echo "gpu=$(gpu_state)" ;;
+    night) night "${2:-status}" ;;
+    status) echo "warp=$(warp status)"; echo "night=$(night status)"; echo "gpu=$(gpu_state)" ;;
     vol-up|vol-down|vol-mute|mic-mute|bri-up|bri-down) media "$1" ;;
     ram) ram ;;
-    *) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

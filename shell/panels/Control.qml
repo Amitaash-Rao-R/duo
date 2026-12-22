@@ -91,6 +91,7 @@ FocusScope {
                 }
                 Tile { icon: Notifs.dnd ? Icons.bellOff : Icons.bell; title: "Do not disturb"; sub: Notifs.dnd ? "Urgent only" : "Off"; active: Notifs.dnd; onClicked: Notifs.dnd = !Notifs.dnd }
                 Tile { icon: Icons.coffee; title: "Stay awake"; sub: Idle.awake ? "No dim or lock" : "Off"; active: Idle.awake; onClicked: Idle.toggle() }
+                Tile { icon: Icons.sleep; title: "Night light"; sub: Extras.night === "off" ? "Off" : Settings.nightFrom + " to " + Settings.nightTo; active: Extras.night === "on"; onClicked: Extras.toggleNight() }
                 Tile { visible: Extras.warp !== "absent"; icon: Icons.shield; title: "WARP"; sub: Extras.warp === "on" ? "Connected" : "Off (service stopped)"; active: Extras.warp === "on"; onClicked: Extras.toggleWarp() }
                 Tile { visible: Extras.gpu !== ""; icon: Icons.chip; title: "NVIDIA"; sub: Extras.gpu === "asleep" ? "Asleep" : "In use"; active: false; enabled: false }
             }

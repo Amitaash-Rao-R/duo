@@ -14,6 +14,8 @@ Singleton {
     readonly property int osdMs: Math.max(500, a.osdMs)
     readonly property bool showTitle: a.showTitle
     readonly property string wallpaperDir: (a.wallpaperDir || "~/Pictures/Wallpapers").replace(/^~(?=\/|$)/, Quickshell.env("HOME"))
+    readonly property string nightFrom: a.nightFrom
+    readonly property string nightTo: a.nightTo
     readonly property string terminal: a.terminal || "alacritty"
     readonly property string pamService: a.pamService || "duo-lock"
 
@@ -28,13 +30,15 @@ Singleton {
         JsonAdapter {
             id: a
             property int barHeight: 52
-            property real animationSpeed: 1.0
+            property real animationSpeed: 1.5
             property string clockFormat: "HH:mm"
             property string dateFormat: "ddd d MMM"
             property int toastMs: 5000
             property int osdMs: 1500
             property bool showTitle: true
             property string wallpaperDir: "~/Pictures/Wallpapers"
+            property string nightFrom: "19:30"
+            property string nightTo: "07:00"
             property string terminal: "alacritty"
             property string pamService: "duo-lock"
         }

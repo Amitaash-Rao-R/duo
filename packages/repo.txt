@@ -72,6 +72,7 @@ cliphist
 playerctl
 mpv                 # video player (Intel GPU; "mpv (NVIDIA)" in the launcher for the NVIDIA GPU)
 brightnessctl
+gammastep           # night light in both sessions
 libnotify
 xdg-desktop-portal
 xdg-desktop-portal-gtk

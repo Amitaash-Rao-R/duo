@@ -231,6 +231,9 @@ No polybar/eww fallback was needed.
 - Update: `duo update` gets the newest version from GitHub and applies it to the running session (no reboot, windows stay open);
   `duo update FILE.patch` adds a patch instead. It says so if a part needs the full `sudo ./install.sh` and a reboot. Files you edited in `~/.config` stay yours; if duo's version changed too, it is saved
   next to yours as `NAME.duo-new`. `--reset-config` goes back to duo's versions (yours are backed up).
+- Night light: warmer colors from `nightFrom` to `nightTo` (`shell.json`, `nightWarmth` 4500 = warm, 6500 = off), with a switch in Super+X.
+  New times apply after `duo reload`.
+- Trackpad (sway): three fingers left/right = workspace, up = launcher, down = calendar and notifications.
 - USB sticks and memory cards are opened when you plug them in (not while locked). Eject them in Files.
 - The login screen uses your wallpaper and clock format, from a copy in `/var/lib/duo/look` (other accounts on the laptop can see it).
 - `duo ram` shows memory now. `duo status` shows WARP and NVIDIA state. Logs: `~/.local/state/duo/`.

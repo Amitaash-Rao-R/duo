@@ -50,6 +50,15 @@ shadows enable
 shadow_blur_radius 18
 shadow_color #00000066
 
+# windows glide when they move or change size (SwayFX 0.6 and newer; older versions ignore this line)
+exec_always swaymsg -q animation_duration_ms 110
+
+# ---- trackpad: three fingers. Left/right changes workspace, up opens the launcher, down the calendar and notifications
+bindgesture swipe:3:left workspace next_on_output
+bindgesture swipe:3:right workspace prev_on_output
+bindgesture swipe:3:up exec duo launcher
+bindgesture swipe:3:down exec duo dashboard
+
 # ---- media keys (also work on the lock screen)
 #> Media|Volume up
 bindsym --locked XF86AudioRaiseVolume exec duo vol-up
